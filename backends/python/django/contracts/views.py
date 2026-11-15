@@ -43,7 +43,10 @@ def contracts_access(view):
         try:
             return view(request, *args, **kwargs)
         except ContractError as exc:
-            return JsonResponse({"error": str(exc)}, status=exc.status)
+            payload = {"error": str(exc)}
+            if exc.code:
+                payload["code"] = exc.code
+            return no_store(JsonResponse(payload, status=exc.status))
         except (ValueError, KeyError, TypeError, OverflowError):
             return JsonResponse(
                 {"error": "Проверьте данные договора и выбранные приложения"}, status=400
@@ -99,9 +102,15 @@ def generate(request, item_id):
     supplied = json.loads(request.body)
     data, assets = CardReader(request.bitrix24_account).load(item_id)
     if not data["eligible"]:
-        raise ContractError("Формирование доступно на этапе «Договор + предоплата»", 409)
+        raise ContractError(
+            "Формирование доступно на этапе «Договор + предоплата»", 409, code="wrong_stage"
+        )
     if supplied.get("revision") != data["revision"]:
-        raise ContractError("Карточка изменилась. Обновите данные и подтвердите их повторно.", 409)
+        raise ContractError(
+            "Карточка изменилась. Обновите данные и подтвердите их повторно.",
+            409,
+            code="card_changed",
+        )
     # The passport workflow is pending approval. Only trial documents are produced.
     values = {**supplied, "passport_pending": True}
     validate(values, passport_pending=True)

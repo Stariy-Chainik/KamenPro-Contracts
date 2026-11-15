@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { Attachment, ContractCard } from '~/utils/contracts'
-import { paymentAmounts } from '~/utils/contracts'
+import type { Attachment, ContractCard, ContractForm } from '~/utils/contracts'
+import { contractErrorKey, contractIssues, paymentAmounts, reconcileAttachments } from '~/utils/contracts'
 
 const props = defineProps<{ mode: 'local' | 'portal', itemId?: number }>()
 const lookupId = ref(props.itemId ? String(props.itemId) : '')
@@ -21,7 +21,7 @@ const templateConfirmed = ref(false)
 const template = ref('')
 const product = ref('')
 const selectedScheme = ref('')
-const form = reactive({
+const form = reactive<ContractForm>({
   variant: '1', number: '', date: '', customer: '', phone: '', email: '',
   address: '', amount: '', scheme: '', method: '', min_days: 12, max_days: 19,
   passport: '', issued_by: '', issued_date: '', registration: ''
@@ -29,15 +29,15 @@ const form = reactive({
 const allFields = ['number', 'date', 'customer', 'phone', 'email', 'address', 'amount', 'passport', 'issued_by', 'issued_date', 'registration'] as const
 const uploadedFiles = ref<Attachment[]>([])
 const fields = computed(() => allFields.filter(key => !card.value?.passport_pending || !['passport', 'issued_by', 'issued_date', 'registration'].includes(key)))
-const mandatory = computed(() => fields.value.filter(key => key !== 'email'))
 const totals = computed(() => paymentAmounts(form.amount, form.scheme))
-const canGenerate = computed(() => loaded.value && template.value && templateConfirmed.value
-  && confirmed.value && mandatory.value.every(key => form[key].trim()) && totals.value.length === 3
-  && (props.mode === 'local' || card.value?.eligible === true && Number(lookupId.value) === card.value.source_id)
-  && product.value && (product.value !== 'window' || selectedScheme.value)
-  && choices.value.methods.some(item => item.value === form.method)
-  && attachments.value.some(item => item.included)
-  && !attachments.value.some(item => item.included && item.previewUnavailable))
+const issues = computed(() => contractIssues(form, {
+  template: template.value, templateConfirmed: templateConfirmed.value,
+  product: product.value, schemeId: selectedScheme.value,
+  attachmentsConfirmed: confirmed.value, attachments: attachments.value,
+  passportPending: card.value?.passport_pending === true
+}))
+const canGenerate = computed(() => loaded.value && issues.value.length === 0 && !busy.value
+  && (props.mode === 'local' || card.value?.eligible === true && Number(lookupId.value) === card.value.source_id))
 const librarySchemes = computed(() => {
   const material = card.value?.templates?.find(item => item.id === template.value)?.material || card.value?.material_code
   return (card.value?.schemes ?? []).filter(item => item.material === material || !item.material && props.mode === 'local')
@@ -64,14 +64,10 @@ watch(template, value => {
   if (chosen) form.max_days = chosen.max_days
 })
 watch([product, selectedScheme], () => {
-  const previous = new Map(attachments.value.map(item => [item.id, item.included]))
-  attachments.value = [...(card.value?.attachments ?? []), ...uploadedFiles.value].filter(item => item.role !== 'scheme'
-    && !(product.value === 'window' && item.id === selectedScheme.value))
-    .map(item => ({ ...item, included: previous.get(item.id) ?? true }))
-  if (product.value === 'window' && selectedScheme.value) {
-    const chosen = [...(card.value?.attachments ?? []), ...(card.value?.schemes ?? [])].find(item => item.id === selectedScheme.value)
-    if (chosen) attachments.value.push({ ...chosen, included: true, role: 'scheme' })
-  }
+  const chosen = product.value === 'window'
+    ? [...(card.value?.attachments ?? []), ...(card.value?.schemes ?? [])].find(item => item.id === selectedScheme.value)
+    : undefined
+  attachments.value = reconcileAttachments(attachments.value, card.value?.attachments ?? [], uploadedFiles.value, chosen)
   confirmed.value = false
   clearDownload()
 })
@@ -123,7 +119,8 @@ async function generate() {
   try {
     const blob = await request<Blob>('generate', {
       revision: card.value?.revision,
-      ...form, template: template.value, template_confirmed: templateConfirmed.value,
+      ...form, amount: form.amount.replace(/\s/g, ''),
+      template: template.value, template_confirmed: templateConfirmed.value,
       product: product.value, scheme_id: product.value === 'window' ? selectedScheme.value : '',
       attachment_ids: attachments.value.filter(item => item.included).map(item => item.id),
       attachments_confirmed: confirmed.value
@@ -135,14 +132,14 @@ async function generate() {
     form.registration = ''
     await nextTick()
     download.value = URL.createObjectURL(blob)
-  } catch {
-    error.value = t('contracts.failed')
+  } catch (failure) {
+    error.value = t(`contracts.${await contractErrorKey(failure)}`)
   } finally {
     busy.value = false
   }
 }
 async function loadCard() {
-  if (retrieving.value || !/^[1-9]\d*$/.test(lookupId.value) && props.mode === 'portal') return
+  if (busy.value || retrieving.value || !/^[1-9]\d*$/.test(lookupId.value) && props.mode === 'portal') return
   retrieving.value = true
   loaded.value = false
   error.value = ''
@@ -160,9 +157,12 @@ async function loadCard() {
   templateConfirmed.value = false
   try {
     card.value = await request<ContractCard>('card')
-    for (const key of ['number', 'customer', 'phone', 'email', 'address', 'amount', 'scheme', 'method', 'min_days', 'max_days'] as const) {
+    for (const key of ['number', 'customer', 'phone', 'email', 'address', 'amount', 'scheme', 'method'] as const) {
       Object.assign(form, { [key]: card.value[key] })
     }
+    const days = (value: unknown) => Number.isInteger(Number(value)) && Number(value) > 0 ? Number(value) : undefined
+    form.min_days = days(card.value.min_days)
+    form.max_days = days(card.value.max_days)
     form.date = ''
     form.passport = ''
     form.issued_by = ''
@@ -215,7 +215,8 @@ onUnmounted(() => {
       <B24DashboardNavbar :title="t('contracts.title')" />
     </template>
     <template #body>
-      <div class="mx-auto max-w-5xl space-y-5 pb-12">
+      <B24Alert v-if="busy" :title="t('contracts.working')" class="mx-auto mb-4 max-w-5xl" />
+      <div class="mx-auto max-w-5xl space-y-5 pb-12" :inert="busy" :aria-busy="busy">
         <B24Alert color="air-primary" :title="t(props.mode === 'local' ? 'contracts.localTitle' : 'contracts.readOnlyTitle')" :description="t(props.mode === 'local' ? 'contracts.localDescription' : 'contracts.readOnlyDescription')" />
         <B24Card v-if="props.mode === 'portal' && !initializing">
           <div class="flex items-end gap-4">
@@ -301,6 +302,12 @@ onUnmounted(() => {
             <B24Checkbox v-model="confirmed" :label="t('contracts.orderApproved')" class="mt-5" />
           </B24Card>
           <B24Alert :title="t('contracts.retained')" :description="t('contracts.reviewNote')" color="air-secondary" />
+          <B24Card v-if="issues.length">
+            <p class="mb-2 font-semibold">{{ t('contracts.checkBeforeGenerate') }}</p>
+            <ul class="list-disc space-y-1 pl-5 text-sm">
+              <li v-for="issue in issues" :key="issue">{{ t(`contracts.validation.${issue}`) }}</li>
+            </ul>
+          </B24Card>
           <div class="flex flex-wrap items-center gap-4">
             <B24Button :label="t('contracts.generate')" :disabled="!canGenerate" :loading="busy" @click="generate" />
             <B24Button v-if="download" :to="download" download="Договор.zip" :label="t('contracts.download')" color="air-primary-success" />

@@ -295,12 +295,15 @@ class ViewsTests(SimpleTestCase):
                 self.url + "/generate", json.dumps(data), content_type="application/json"
             )
         self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["code"], "card_changed")
+        self.assertEqual(response["Cache-Control"], "no-store")
         build.assert_not_called()
         with patch("contracts.views.CardReader.load", return_value=({"eligible": False}, {})):
             response = self.client.post(
                 self.url + "/generate", json.dumps(data), content_type="application/json"
             )
         self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["code"], "wrong_stage")
 
     def test_generation_without_passport_or_executive_and_temporary_cleanup(self):
         data = {

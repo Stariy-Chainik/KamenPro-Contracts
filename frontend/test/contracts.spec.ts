@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { paymentAmounts } from '../app/utils/contracts'
+import type { Attachment, ContractForm, SelectedAttachment } from '../app/utils/contracts'
+import { contractErrorKey, contractIssues, paymentAmounts, reconcileAttachments } from '../app/utils/contracts'
 
 describe('contract payment preview', () => {
   it('shows all payment stages and keeps kopecks', () => {
@@ -10,5 +11,65 @@ describe('contract payment preview', () => {
   it('does not guess unknown payment conditions', () => {
     expect(paymentAmounts('71500', '')).toEqual([])
     expect(paymentAmounts('NaN', '70/30')).toEqual([])
+  })
+  it('rounds decimal input before splitting payments, like the Word generator', () => {
+    expect(paymentAmounts('1,005', '100')).toEqual(['1.01', '0.00', '0.00'])
+    expect(paymentAmounts('71 500,01', '70/30')).toEqual(['50050.01', '0.00', '21450.00'])
+    expect(paymentAmounts('0.001', '100')).toEqual([])
+    expect(paymentAmounts('1000000000', '100')).toEqual([])
+    expect(paymentAmounts('999999999.994', '100')).toEqual([])
+  })
+})
+
+describe('manager attachment order', () => {
+  const source: Attachment[] = [{ id: 'a', name: 'a.jpg' }, { id: 'b', name: 'b.jpg' }]
+  const current: SelectedAttachment[] = [{ ...source[1]!, included: true }, { ...source[0]!, included: false }]
+  it('retains the manager order and exclusions when a library diagram is replaced', () => {
+    const first = reconcileAttachments(current, source, [], { id: 'scheme-1', name: 'one.jpg' })
+    const second = reconcileAttachments(first, source, [], { id: 'scheme-2', name: 'two.jpg' })
+    expect(second.map(item => [item.id, item.included])).toEqual([['b', true], ['a', false], ['scheme-2', true]])
+  })
+  it('includes a chosen card diagram once and excludes it when switching to the library', () => {
+    const first = reconcileAttachments(current, source, [], source[0])
+    expect(first.map(item => item.id)).toEqual(['b', 'a'])
+    expect(first[1]).toMatchObject({ role: 'scheme', included: true })
+    const second = reconcileAttachments(first, source, [], { id: 'scheme-1', name: 'one.jpg' })
+    expect(second.find(item => item.id === 'a')?.included).toBe(false)
+  })
+  it('keeps the uploaded final drawing when the product choice changes', () => {
+    const drawing = { id: 'uploaded', name: 'final.jpg', role: 'executive' }
+    const first = reconcileAttachments(current, source, [drawing], { id: 'scheme-1', name: 'one.jpg' })
+    const second = reconcileAttachments(first, source, [drawing])
+    expect(second.map(item => item.id)).toEqual(['b', 'a', 'uploaded'])
+  })
+})
+
+describe('contract readiness', () => {
+  const form: ContractForm = {
+    variant: '1', number: 'TEST', date: '2026-11-16', customer: 'Test customer', phone: '+70000000000',
+    address: 'Test address', amount: '71500', scheme: '70/30', method: 'cash', email: '', min_days: 12, max_days: 19,
+    passport: '', issued_by: '', issued_date: '', registration: ''
+  }
+  const selection = {
+    template: 'preliminary-acrylic', templateConfirmed: true, product: 'other', schemeId: '',
+    attachmentsConfirmed: true, attachments: [{ id: 'a', name: 'a.jpg', included: true }], passportPending: true
+  }
+  it('permits a trial without passport or final drawing', () => {
+    expect(contractIssues(form, selection)).toEqual([])
+  })
+  it('names invalid dates, reversed deadlines and missing payment choices', () => {
+    expect(contractIssues({ ...form, date: '2026-02-30', min_days: 20, max_days: 12, scheme: '', method: '' }, selection))
+      .toEqual(expect.arrayContaining(['date', 'days', 'payment', 'method']))
+    expect(contractIssues({ ...form, date: '0000-01-01' }, selection)).toContain('date')
+  })
+  it('requires a diagram only for windowsills and confirms the manager order', () => {
+    expect(contractIssues(form, { ...selection, product: 'window', attachmentsConfirmed: false }))
+      .toEqual(['baseScheme', 'orderApproval'])
+  })
+  it('maps only known server errors, including JSON returned as a blob', async () => {
+    expect(await contractErrorKey({ data: new Blob([JSON.stringify({ code: 'card_changed' })]) })).toBe('cardChanged')
+    expect(await contractErrorKey({ data: { code: 'wrong_stage' } })).toBe('stageChanged')
+    expect(await contractErrorKey({ data: { code: 'SECRET_TOKEN', error: 'private data' } })).toBe('failed')
+    expect(await contractErrorKey({ data: new Blob(['not JSON']) })).toBe('failed')
   })
 })

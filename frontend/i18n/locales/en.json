@@ -486,6 +486,29 @@
     "previewUnavailable": "Preview unavailable. Exclude the file or check its format and permissions.",
     "lookupWarnings": "Reference labels are unavailable to this app. Select the template and payment terms manually.",
     "unavailable": "label unavailable to the app",
-    "snapshotStage": "Card snapshot: stage \"{stage}\". The local trial does not change the CRM stage."
+    "snapshotStage": "Card snapshot: stage \"{stage}\". The local trial does not change the CRM stage.",
+    "working": "Processing files and generating documents…",
+    "checkBeforeGenerate": "Before generating the contract:",
+    "cardChanged": "The card has changed. Read it again and reconfirm the data and attachments.",
+    "stageChanged": "The card stage has changed. Generation is available at Contract + advance payment.",
+    "validation": {
+      "number": "Enter the contract number.",
+      "customer": "Enter the customer name.",
+      "phone": "Enter the customer phone number.",
+      "address": "Enter the project address.",
+      "date": "Enter a valid contract date.",
+      "amount": "Enter an amount between 0.01 and 999,999,999.99 RUB.",
+      "payment": "Choose a payment schedule.",
+      "method": "Choose a payment method.",
+      "days": "Check whole working days from 1 to 365; the maximum must not be below the minimum.",
+      "template": "Choose a contract template.",
+      "templateApproval": "Approve the selected template.",
+      "product": "Specify whether the order includes windowsills.",
+      "baseScheme": "Choose one base preparation diagram for the windowsills.",
+      "attachments": "Choose at least one attachment.",
+      "preview": "Exclude files without a preview or check access to them.",
+      "orderApproval": "Approve the attachments and their order.",
+      "passport": "Check the passport details."
+    }
   }
 }
