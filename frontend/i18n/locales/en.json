@@ -1,0 +1,413 @@
+{
+  "layout": {
+    "appTitle": "Starter",
+    "nav": {
+      "home": "Home",
+      "settings": "Settings"
+    },
+    "search": {
+      "goTo": "Go to"
+    }
+  },
+  "page": {
+    "index": {
+      "seo": {
+        "title": "[playground] Application Testing"
+      },
+      "menu": {
+        "main": "Open"
+      },
+      "message": {
+        "title": "Hello!",
+        "line1": "Let's test the application's operation in Bitrix24."
+      },
+      "action": {
+        "telemetry_test": "Telemetry Test"
+      }
+    },
+    "telemetry-test": {
+      "seo": {
+        "title": "Telemetry Test"
+      },
+      "title": "Telemetry Test",
+      "description": "Visual verification of all telemetry channels: backend events, frontend events, Bitrix24 API calls.",
+      "section": {
+        "backend": "Backend Events (PHP)",
+        "backend_desc": "Press the button — PHP backend will send 7 different events to OTel Collector.",
+        "frontend": "Frontend Events",
+        "frontend_desc": "Each button / field / form sends the corresponding event via useTelemetry.",
+        "b24api": "Bitrix24 API Calls",
+        "b24api_desc": "Direct JS SDK calls with b24_api_call tracking."
+      },
+      "action": {
+        "run_backend": "Fire backend events",
+        "button_click": "ui_button_click",
+        "form_submit": "ui_form_submit",
+        "error_track": "ui_error (soft)",
+        "b24_user": "user.current",
+        "b24_status": "crm.status.list",
+        "b24_placement": "placement.info",
+        "back": "← Back"
+      },
+      "label": {
+        "select": "Select (ui_select_change)",
+        "form_field": "Form field",
+        "form_placeholder": "test value"
+      },
+      "status": {
+        "idle": "Idle",
+        "ok": "✓ Sent",
+        "error": "✗ Error",
+        "result": "Result"
+      },
+      "result": {
+        "backend_fired": "Fired {count} events: {events}",
+        "sent": "{event} sent",
+        "select_sent": "{event} sent (selected: {values})",
+        "error_sent": "{event} sent (soft, no real exception)",
+        "b24_user": "{method} → ID: {id}, name: {name}",
+        "b24_status": "{method} → {count} statuses",
+        "b24_placement": "placement: {placement}, options: {options}"
+      }
+    },
+    "install": {
+      "seo": {
+        "title": "Application Installation"
+      },
+      "ui": {
+        "title": "Application Installation"
+      },
+      "step": {
+        "init": {
+          "caption": "Please wait a moment..."
+        },
+        "demo": {
+          "caption": "Examples..."
+        },
+        "events": {
+          "caption": "Events..."
+        },
+        "placement": {
+          "caption": "Widgets..."
+        },
+        "userFields": {
+          "caption": "Uf..."
+        },
+        "crm": {
+          "caption": "CRM..."
+        },
+        "serverSide": {
+          "caption": "Server-side scripts..."
+        },
+        "finish": {
+          "caption": "Completion"
+        }
+      },
+      "toast": {
+        "errorTitle": "Installation failed"
+      }
+    },
+    "app-options": {
+      "seo": {
+        "title": "Application Settings",
+        "description": "Example of working with application settings."
+      },
+      "actions": {
+        "save": "Save",
+        "cancel": "Cancel"
+      },
+      "error": {
+        "title": "Error",
+        "notAdmin": "Only an administrator can edit the application settings."
+      },
+      "option": {
+        "history": {
+          "title": "Operation history",
+          "alert": "Demonstration of working with the property. Similarly, any application properties can be configured.",
+          "property_1": "How many days to keep history",
+          "property_2": "Event title",
+          "property_bool": "Upward trend?"
+        },
+        "present": {
+          "title": "Event Log",
+          "alert": "Every employee login is displayed in the Event Log. You can always check who, when, and from which IP addresses logged into Bitrix24."
+        }
+      }
+    },
+    "reminders": {
+      "title": "Cold client reminders",
+      "tabs": {
+        "cold": "Clients",
+        "log": "Log",
+        "settings": "Settings",
+        "today": "Today"
+      },
+      "status": {
+        "all": "All",
+        "sent": "Sent",
+        "test": "Test",
+        "skipped": "Skipped",
+        "error": "Error",
+        "closed": "Deal closed"
+      },
+      "log": {
+        "date": "When",
+        "client": "Client",
+        "manager": "Manager",
+        "lastContact": "Last contact",
+        "channel": "Channel",
+        "status": "Decision",
+        "message": "Message",
+        "refresh": "Refresh",
+        "empty": "The bot has not run yet"
+      },
+      "run": {
+        "button": "Run now",
+        "queued": "Run started, the log updates in a few seconds",
+        "done": "Done: sent {sent}, test {test}, skipped {skipped}, errors {errors}"
+      },
+      "settings": {
+        "days": "Days without contact",
+        "daysHint": "After how many days without calls, e-mails and messages a client is cold. 0 is for testing: every client with a chat",
+        "companyName": "Your company name",
+        "companyNameHint": "Replaces {'{'}компания{'}'}",
+        "todoTitle": "Close to-do",
+        "todoTitleHint": "After a reminder the bot closes to-dos with this title in the client's open deals. Empty = keep them",
+        "template": "Reminder text",
+        "templateHint": "Available: {list}",
+        "mode": "Mode",
+        "modeTest": "Dry run",
+        "modeTestHint": "Decisions go to the log, nothing is sent",
+        "modeLive": "Live",
+        "modeLiveHint": "The bot sends messages to clients in Telegram, MAX and WhatsApp",
+        "dailyLimit": "Daily limit",
+        "dailyLimitHint": "At most this many messages a day. The approved queue goes out on its own: every day inside the send window, from the run time",
+        "whatsappLimit": "Of them to WhatsApp",
+        "whatsappLimitHint": "One WhatsApp number serves everyone and bulk identical messages risk a ban. 0 = never write to WhatsApp",
+        "runTime": "Run time",
+        "runTimeHint": "Time zone: {tz}",
+        "save": "Save",
+        "saved": "Settings saved",
+        "adminOnly": "Only a portal administrator can change settings",
+        "lines": "Open lines for reminders",
+        "linesHint": "The bot writes only to chats of these lines: Telegram, MAX, WhatsApp, whichever you check. Nothing checked means native Telegram and MAX only.",
+        "workStages": "Stages the bot works with",
+        "processStages": "Smart process stages the bot takes clients from",
+        "processStagesHint": "When checked, only clients whose deal has a smart process element on one of these stages are listed (for example Quote sent). Nothing checked means smart process stages are ignored",
+        "busyProcesses": "Smart processes that mean the client is in progress",
+        "busyProcessesHint": "When the deal has an element of a checked smart process (production, warehouse, accounting…), the bot leaves the client alone even on a work stage",
+        "workStagesHint": "The bot takes clients whose open deals are all on the checked stages. A deal further down the funnel means the client is in progress",
+        "autoNew": "Newly cold clients",
+        "autoNewLabel": "Queue without a manual decision",
+        "autoNewHint": "Only clients who went cold in the last 7 days. The old base always waits for a decision on the Cold clients tab",
+        "closeOnRefusal": "Client refusal",
+        "closeOnRefusalLabel": "Close the deal when the client refuses",
+        "closeOnRefusalHint": "A plain “not relevant”, “no need” or “not interested” moves the deal and its sales process element to the lost stage and notifies the manager and the admin. A reply with a “later” in it stays in Needs attention",
+        "replyHandling": "What to do with a client's reply",
+        "replyManager": "Straight to the manager",
+        "replyManagerHint": "The manager gets a notification and a \"Reply to the client\" to-do",
+        "replyAdmin": "To the administrator first",
+        "replyAdminHint": "The manager gets nothing until an administrator presses \"Hand over to the manager\". The administrator is notified of every reply",
+        "sendWindow": "When clients may be written to",
+        "sendWindowHint": "Outside this time messages wait in the queue. The run time must fall within it. Time zone: {tz}",
+        "sendWeekends": "Write on weekends"
+      },
+      "errors": {
+        "loadLog": "Could not load the log",
+        "run": "Could not start the bot",
+        "save": "Could not save settings",
+        "loadCold": "Failed to load the clients",
+        "decide": "Failed to save the decision",
+        "preview": "Could not prepare the send",
+        "handOver": "Could not hand clients over to managers",
+        "scan": "Failed to refresh the list",
+        "loadToday": "Failed to load the today screen",
+        "close": "Failed to close the deals"
+      },
+      "cold": {
+        "statUndecided": "Awaiting decision",
+        "statReachable": "Can be written to",
+        "statNoChannel": "No chat",
+        "statQueued": "Queued",
+        "statReplied": "Replied of {sent}",
+        "queueEta": "The queue takes about {days} days at the current daily limit",
+        "silence": "Silent for:",
+        "bucketRange": "{from}–{to} days",
+        "bucketOlder": "over {from} days",
+        "list": "List",
+        "source": "Source",
+        "amountFrom": "Amount from",
+        "amountTo": "Amount to",
+        "createdFrom": "Deal created from",
+        "createdTo": "to",
+        "reset": "Reset",
+        "deal": "Deal",
+        "amount": "Amount",
+        "sortHint": "Sort: ascending, descending, off",
+        "allChannels": "All channels",
+        "allManagers": "All managers",
+        "allSources": "All sources",
+        "noChannel": "No chat",
+        "decision": {
+          "new": "Awaiting decision",
+          "later": "Decide later",
+          "queued": "Queued",
+          "undelivered": "Undelivered",
+          "excluded": "Do not write",
+          "sent": "Sent"
+        },
+        "sendSelected": "Start sending ({count})",
+        "exclude": "Do not write",
+        "later": "Decide later",
+        "sendAll": "Send to all filtered ({count})",
+        "scan": "Refresh list",
+        "scanQueued": "Search started, the list updates in a few seconds",
+        "scanDone": "Clients found: {found}",
+        "lastScan": "Updated: {date}",
+        "empty": "Nobody here yet",
+        "prev": "Back",
+        "next": "Next",
+        "decided": "Decision saved for {updated}. Skipped without a chat: {skipped}",
+        "sendDryRun": "Dry run: nothing reaches the clients, the log gets an entry. Selected: {updated}. Skipped without a chat: {skipped}",
+        "selectStages": "Select the stages the bot works with in the settings, then refresh the list",
+        "cancel": "Cancel",
+        "hasChannel": "Has a chat",
+        "backToNew": "Back to awaiting decision",
+        "cause": "Cause",
+        "reply": "Reply",
+        "noReply": "No reply, sent {date}",
+        "sendTitle": "Send a reminder: {count}?",
+        "sendLoading": "Preparing…",
+        "sendTestHint": "Dry run: nothing reaches the clients, the log gets an entry.",
+        "sendOutsideHint": "It is outside working hours ({from}–{to}). Clients are queued and get the message at the next run.",
+        "sendSample": "What {client} will see",
+        "sendChannels": "Channels: {channels}",
+        "sendManagers": "On behalf of: {managers}",
+        "sendNoChannel": "No chat, will not get it: {count}",
+        "sendNobody": "Nobody to write to",
+        "sendNobodyHint": "The selected clients have no chat on the allowed lines. If you changed the lines in the settings recently, press Refresh list: channels are recalculated by the scan.",
+        "sendLimit": "{left} go out today, then {limit} a day, the last ones around {date}.",
+        "sendDelay": "Messages start going out in {minutes} min, until then you can cancel.",
+        "sendConfirm": "Start sending",
+        "selected": "Clients selected: {count}",
+        "selectHint": "Tick the clients, then start sending",
+        "clearSelection": "Clear selection",
+        "pending": "Waiting to be sent: {count}. Starts around {date}",
+        "pendingCancel": "Cancel sending",
+        "handOver": "Hand over to the manager ({count})",
+        "handedOver": "Handed over: {handed}. Failed: {failed}",
+        "awaitingHandOver": "Waiting to be handed over: {count}",
+        "showReplies": "Show",
+        "handedOverAt": "Handed over {date}",
+        "notHandedOver": "Not handed over",
+        "sendScheduled": "Messages start going out in {minutes} min: {updated}. Skipped without a chat: {skipped}",
+        "sendOutside": "Outside working hours: {updated} queued, they go at the next run after {from}. Skipped without a chat: {skipped}",
+        "moreFilters": "More filters",
+        "lessFilters": "Fewer filters",
+        "state": {
+          "new": "Waiting for a decision",
+          "returned": "Back without a reply",
+          "later": "Postponed",
+          "queued": "Queued",
+          "pending": "Goes out in a minute",
+          "sent": "Sent {date}",
+          "replied": "Replied",
+          "excluded": "Do not write",
+          "refused": "Refused",
+          "undelivered": "Undelivered"
+        },
+        "emptyList": {
+          "new": "No clients are waiting for a decision. Press Refresh list to check the deals again.",
+          "later": "No postponed clients.",
+          "queued": "The queue is empty. Tick clients in the Waiting list and start sending.",
+          "excluded": "The stop list is empty: clients you chose not to write to and those who refused land here.",
+          "sent": "The bot has not written to anyone yet. Sent messages and replies appear here.",
+          "filtered": "Nobody matches these filters. Change them or press Reset.",
+          "undelivered": "No undelivered clients. Those whose messenger refused the message land here: retry later, return them to the waiting list or stop writing."
+        },
+        "statUndelivered": "Undelivered",
+        "closeDeal": "Close deal ({count})",
+        "closeTitle": "Close deals: {count}",
+        "closeHint": "The deals move to the lost stage in Bitrix24, the smart process element to its failure stage, and the deal timeline gets a comment. The clients leave the bot. A deal can be brought back only by hand in the CRM.",
+        "closeTotal": "Deal total: {amount}",
+        "closeConfirm": "Close deals",
+        "closed": "Deals closed: {closed}, failed: {failed}"
+      },
+      "today": {
+        "undecided": "Waiting for a decision",
+        "sentToday": "Sent today",
+        "testToday": "dry runs {count}",
+        "repliedToday": "Replied today",
+        "awaiting": "Waiting to be handed over",
+        "attention": "Needs attention",
+        "nothingToDo": "All quiet: no replies without a hand-over and no sending errors.",
+        "handOverOne": "Hand over to the manager",
+        "errors": "Sending errors today",
+        "openClients": "To the client list",
+        "botState": "Bot status",
+        "statusShort": {
+          "test": "Dry run",
+          "weekend": "Weekend",
+          "before_window": "Waiting",
+          "after_window": "Evening",
+          "idle": "Queue empty",
+          "limit": "Limit",
+          "sending": "Sending"
+        },
+        "status": {
+          "test": "Dry run: nothing is sent to clients, decisions go to the log.",
+          "weekend": "The bot is not writing now: weekend. It continues on a weekday from {from}.",
+          "before_window": "The bot is not writing now: the send window opens at {from}.",
+          "after_window": "The bot is not writing now: the send window closed at {to}. It continues tomorrow from {from}.",
+          "idle": "The queue is empty: the bot waits for you to tick clients.",
+          "limit": "The daily limit of {limit} messages is used up. The bot continues tomorrow from {from}.",
+          "sending": "The bot is at work: {sent} of {limit} sent today."
+        },
+        "queueLine": "{queued} queued, the last ones go out around {date}.",
+        "limitLine": "Today’s limit: {left} of {limit} left.",
+        "window": "Send window {from}–{to}, {days}.",
+        "weekdays": "on weekdays",
+        "everyDay": "every day",
+        "lastScan": "List refreshed {date}",
+        "repliesChecked": "replies are checked every 5 minutes",
+        "undelivered": "Undelivered, need a decision"
+      }
+    }
+  },
+  "uf": {
+    "demo": {
+      "alert": {
+        "title": "Demonstration of working with the property.",
+        "description": "Similarly, any application properties can be configured"
+      },
+      "field": {
+        "label": "Example field",
+        "description": "Changing the value causes the chart to be rebuilt",
+        "hint": "Trend"
+      },
+      "action": {
+        "settings": "Open settings"
+      }
+    }
+  },
+  "placement": {
+    "crm_deal_detail_tab": {
+      "seo": {
+        "title": "Embedding in the deal card",
+        "description": "Demonstration."
+      },
+      "action": "Shuffle"
+    }
+  },
+  "components": {
+    "backendStatus": {
+      "title": "Backend Status",
+      "description": {
+        "healthy": "Backend is healthy ({msg})",
+        "checking": "Checking backend health...",
+        "error": "Internal connection error"
+      },
+      "action": "Update status"
+    }
+  }
+}

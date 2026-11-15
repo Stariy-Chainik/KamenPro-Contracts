@@ -1,0 +1,13 @@
+@import "tailwindcss";
+@import "@bitrix24/b24ui-nuxt";
+
+@theme static {
+
+}
+
+/* The app lives in the Bitrix24 iframe: a horizontal swipe that reaches the edge of a
+   wide table must not become the browser's "back" gesture. */
+html,
+body {
+  overscroll-behavior-x: none;
+}

@@ -1,0 +1,151 @@
+<title>Напоминание остывшим клиентам</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: одна колонка документа ~68ch, разделы с короткими метками, таблица настроек и блок рисков */
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --fg: #1d2330;
+  --muted: #5b6475;
+  --line: #dde1e8;
+  --accent: #1f6fd1;
+  --accent-soft: #e6f0fc;
+  --warn: #9a5b00;
+  --warn-soft: #fdf3e2;
+  --font-body: "Golos Text", -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12151b; --surface: #1a1e26; --fg: #e6e9ef; --muted: #9aa3b4; --line: #2c323d;
+    --accent: #6aa8f5; --accent-soft: #1b2a40; --warn: #f0b45a; --warn-soft: #33270f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12151b; --surface: #1a1e26; --fg: #e6e9ef; --muted: #9aa3b4; --line: #2c323d;
+  --accent: #6aa8f5; --accent-soft: #1b2a40; --warn: #f0b45a; --warn-soft: #33270f;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 16px; line-height: 1.6; }
+.wrap { max-width: 760px; margin: 0 auto; padding-block: 40px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 36px; }
+header { display: grid; gap: 10px; }
+.eyebrow { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+h1 { font-size: 30px; line-height: 1.2; margin: 0; text-wrap: balance; font-weight: 700; }
+.lead { margin: 0; color: var(--muted); max-width: 62ch; }
+section { display: grid; gap: 12px; }
+h2 { font-size: 19px; margin: 0; font-weight: 600; text-wrap: balance; }
+p { margin: 0; max-width: 66ch; }
+ol, ul { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
+li { max-width: 64ch; }
+code, .mono { font-family: var(--font-mono); font-size: 13.5px; background: var(--accent-soft); padding: 1px 6px; border-radius: 4px; }
+.flow { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.step { display: grid; grid-template-columns: 34px 1fr; gap: 12px; padding: 14px 16px; border-top: 1px solid var(--line); }
+.step:first-child { border-top: 0; }
+.step .n { font-family: var(--font-mono); color: var(--accent); font-weight: 500; font-variant-numeric: tabular-nums; }
+.step b { display: block; font-weight: 600; }
+.step span { color: var(--muted); }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 520px; font-size: 15px; }
+th, td { text-align: left; padding: 10px 14px; border-top: 1px solid var(--line); vertical-align: top; }
+thead th { border-top: 0; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+td:nth-child(2) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.template { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; font-size: 15px; }
+.risk { background: var(--warn-soft); border-radius: 10px; padding: 14px 16px; display: grid; gap: 8px; }
+.risk h2 { color: var(--warn); }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.cols > div { min-width: 0; display: grid; gap: 8px; align-content: start; }
+h3 { font-size: 15px; margin: 0; font-weight: 600; }
+.muted { color: var(--muted); }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Приложение для Битрикс24 · минимальная версия</div>
+    <h1>Напоминание остывшим клиентам</h1>
+    <p class="lead">Раз в день приложение находит клиентов, с которыми не было связи 14 дней, и само отправляет им короткое напоминание по шаблону в Telegram или MAX — туда, где клиент писал последним.</p>
+  </header>
+
+  <section>
+    <h2>Как работает</h2>
+    <div class="flow">
+      <div class="step"><div class="n">1</div><div><b>Отбор</b><span>Раз в день (и по кнопке «Запустить сейчас») берём контакты, у которых последний звонок, письмо или сообщение в Telegram/MAX были больше 14 дней назад. Смотрим именно на коммуникации, а не на любые изменения карточки.</span></div></div>
+      <div class="step"><div class="n">2</div><div><b>Исключения</b><span>Пропускаем контакт, если все его сделки закрыты; если напоминание уже отправлено и клиент пока не ответил; если у клиента нет чата в Telegram или MAX (такие попадают в журнал как «нет канала»).</span></div></div>
+      <div class="step"><div class="n">3</div><div><b>Канал</b><span>Telegram или MAX (через Wazzup и открытые линии) — тот из двух, где клиент писал последним. WhatsApp и почта в этой версии не используются.</span></div></div>
+      <div class="step"><div class="n">4</div><div><b>Текст</b><span>Шаблон из настроек с подстановкой имени клиента, компании, сделки и менеджера.</span></div></div>
+      <div class="step"><div class="n">5</div><div><b>Отправка</b><span>Сообщение уходит клиенту от имени ответственного менеджера. В карточке контакта появляется запись об отправке, менеджеру приходит уведомление.</span></div></div>
+      <div class="step"><div class="n">6</div><div><b>Журнал</b><span>Каждое решение записывается: кто, когда, какой канал, какой текст, отправлено или пропущено и почему.</span></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Шаблон по умолчанию</h2>
+    <div class="template">{имя}, добрый день! Это {менеджер} из {компания_наша}. Давно не были на связи — подскажите, актуален ли ещё ваш запрос{по_сделке}? Если удобно, могу подобрать варианты или созвониться.</div>
+    <p class="muted">Текст редактируется на странице настроек. Подстановки, для которых нет данных, аккуратно убираются из фразы.</p>
+  </section>
+
+  <section>
+    <h2>Настройки</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Параметр</th><th>По умолчанию</th><th>Зачем</th></tr></thead>
+        <tbody>
+          <tr><td>Дней без связи</td><td>14</td><td>Через сколько дней клиент считается остывшим</td></tr>
+          <tr><td>Текст шаблона</td><td>см. выше</td><td>Что получит клиент</td></tr>
+          <tr><td>Режим</td><td>Тест</td><td>«Тест» — только журнал, никому не отправляется. «Боевой» — реальная отправка</td></tr>
+          <tr><td>Лимит в день</td><td>20</td><td>Защита от массовой рассылки при ошибке в данных</td></tr>
+          <tr><td>Время запуска</td><td>10:00</td><td>Чтобы сообщения приходили в рабочее время</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Страницы приложения</h2>
+    <div class="cols">
+      <div><h3>Настройки</h3><p>Параметры из таблицы выше и кнопка «Запустить сейчас».</p></div>
+      <div><h3>Журнал</h3><p>Список решений с фильтром по статусу: отправлено, пропущено, ошибка. Ссылка на карточку клиента.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Не входит в эту версию</h2>
+    <ul>
+      <li>Нейросеть и персональные тексты по истории переписки.</li>
+      <li>Разные сценарии (акция, КП, звонок, передача руководителю) — только одно напоминание.</li>
+      <li>Повторные напоминания тому, кто не ответил на первое.</li>
+      <li>Аналитика по ответам.</li>
+      <li>Отправка по почте и в WhatsApp (риск блокировки номера за рассылку).</li>
+    </ul>
+  </section>
+
+  <div class="risk">
+    <h2>Что проверим на портале до запуска</h2>
+    <ul>
+      <li>Написать в Telegram/MAX можно только клиенту, у которого уже есть чат в открытой линии. Проверим, что сообщение доходит и после закрытия диалога.</li>
+      <li>Как Wazzup связывает чаты с карточками контактов и отличает Telegram от MAX. Если отправка через открытую линию не сработает — отправляем через API Wazzup (понадобится его ключ).</li>
+    </ul>
+  </div>
+
+  <section>
+    <h2>Что нужно от заказчика</h2>
+    <ul>
+      <li>Администраторский доступ к порталу для установки приложения.</li>
+      <li>Подключённые через Wazzup Telegram и MAX в открытых линиях.</li>
+      <li>Согласованный текст шаблона.</li>
+      <li>Сервер для постоянной работы (на время разработки работаем с компьютера разработчика).</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Порядок запуска</h2>
+    <ol>
+      <li>Установка в портал, неделя в тестовом режиме: смотрим журнал, кому бы ушли сообщения.</li>
+      <li>Правка шаблона и исключений по итогам.</li>
+      <li>Включение боевого режима с небольшим дневным лимитом.</li>
+    </ol>
+  </section>
+</div>

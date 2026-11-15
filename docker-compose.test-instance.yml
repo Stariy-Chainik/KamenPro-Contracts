@@ -1,0 +1,37 @@
+# A second copy of the stack on the same VPS for a test portal, next to the
+# production one (a local Bitrix24 application serves one portal only):
+#   docker compose -p kamenpro-test --env-file .env -f docker-compose.yml -f docker-compose.prod.yml \
+#     -f docker-compose.server.yml -f docker-compose.test-instance.yml up -d
+#
+# Reuses the images built for the production copy (same code), its own
+# database, queue and volumes; ports are shifted by one so both copies fit
+# behind the host's Nginx.
+
+services:
+  database-postgres:
+    ports: !override
+      - "127.0.0.1:5433:5432"
+
+  rabbitmq:
+    container_name: kamenpro-test-rabbitmq
+    ports: !override
+      - "127.0.0.1:5673:5672"
+
+  frontend:
+    container_name: kamenpro-test-frontend
+    image: kamenpro-frontend:latest
+    build: !reset null
+    ports: !override
+      - "127.0.0.1:3001:3000"
+
+  api-python:
+    container_name: kamenpro-test-api
+    image: kamenpro-api-python:latest
+    build: !reset null
+    ports: !override
+      - "127.0.0.1:8001:8000"
+
+  python-worker:
+    container_name: kamenpro-test-worker
+    image: kamenpro-python-worker:latest
+    build: !reset null

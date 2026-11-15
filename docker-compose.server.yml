@@ -1,0 +1,32 @@
+# Overrides for a single VPS, on top of docker-compose.yml and docker-compose.prod.yml:
+#   docker compose --env-file .env -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.server.yml up --build -d
+#
+# Docker publishes ports past the firewall, so everything is bound to localhost
+# and the host's Nginx is the only way in (infrastructure/server/nginx-site.conf).
+# Containers come back by themselves after a reboot.
+
+services:
+  database-postgres:
+    restart: unless-stopped
+    ports: !override
+      - "127.0.0.1:5432:5432"
+
+  rabbitmq:
+    restart: unless-stopped
+    ports: !override
+      - "127.0.0.1:5672:5672"
+
+  frontend:
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+    ports:
+      - "127.0.0.1:3000:3000"
+
+  api-python:
+    restart: unless-stopped
+    ports: !override
+      - "127.0.0.1:8000:8000"
+
+  python-worker:
+    restart: unless-stopped

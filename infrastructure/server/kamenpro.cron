@@ -1,0 +1,12 @@
+# /etc/cron.d/kamenpro — nightly database copies and the hourly health check of the bot.
+# Install: cp infrastructure/server/kamenpro.cron /etc/cron.d/kamenpro && chmod 644 /etc/cron.d/kamenpro
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# 03:10 server time (UTC): both copies of the stack
+10 3 * * *  root  /opt/kamenpro/infrastructure/server/backup-db.sh /opt/kamenpro       >> /var/log/kamenpro-backup.log 2>&1
+20 3 * * *  root  /opt/kamenpro/infrastructure/server/backup-db.sh /opt/kamenpro-test kamenpro-test >> /var/log/kamenpro-backup.log 2>&1
+
+# every hour: containers and the site; at 06:30 UTC (09:30 Moscow) also the freshness of the scan
+30 * * * *  root  /opt/kamenpro/infrastructure/server/healthcheck.sh /opt/kamenpro https://185-233-187-213.sslip.io
+30 6 * * *  root  CHECK_SCAN=1 /opt/kamenpro/infrastructure/server/healthcheck.sh /opt/kamenpro https://185-233-187-213.sslip.io
