@@ -80,7 +80,7 @@ def asset(request, item_id, asset_id):
     data, assets = reader.load(item_id)  # Rechecks this user's rights on every request.
     with tempfile.TemporaryDirectory(prefix="contract-preview-") as tmp:
         if asset_id.startswith("scheme-"):
-            raw = Catalog().scheme(asset_id, data["material_code"]).read_bytes()
+            raw = Catalog().scheme(asset_id).read_bytes()
         elif asset_id in assets:
             raw = download(assets[asset_id]["url"], request.bitrix24_account.domain)
         else:
@@ -123,7 +123,9 @@ def generate(request, item_id):
             if key in assets:
                 raw = download(assets[key]["url"], request.bitrix24_account.domain)
             elif is_window and key == chosen_scheme:
-                raw = catalog.scheme(key, data["material_code"]).read_bytes()
+                raw = catalog.scheme(
+                    key, catalog.template_material(supplied["template"])
+                ).read_bytes()
             else:
                 raise ContractError("Приложение не принадлежит карточке", 404)
             total_bytes += len(raw)

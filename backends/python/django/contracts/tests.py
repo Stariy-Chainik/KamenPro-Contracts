@@ -169,6 +169,54 @@ class ReaderTests(SimpleTestCase):
             card, _ = reader.load(15095)
         self.assertEqual(card["scheme"], "80/20")
 
+    def test_reference_ids_without_labels_require_manual_selection(self):
+        fields = {
+            **FIELDS,
+            "UF_payment_terms": {"title": "Условия оплаты по договору", "type": "iblock_element"},
+            "UF_material": {"title": "Тип материала в договоре", "type": "iblock_element"},
+        }
+        self.item["UF_payment_terms"] = 81
+        self.item["UF_material"] = ["91"]
+        reader = CardReader(self.account)
+        with patch.object(reader, "schema", return_value=fields):
+            card, _ = reader.load(15095)
+        self.assertEqual(
+            (card["payment_terms"], card["scheme"], card["material_code"]), ("", "", "")
+        )
+        self.assertEqual(set(card["lookup_warnings"]), {"payment_terms", "material"})
+        self.assertNotIn("81", card["payment_terms"])
+
+    def test_address_metadata_and_messenger_email_do_not_enter_contract(self):
+        self.item["UF_address"] = "Тестовый объект|;|123"
+        reader = CardReader(self.account)
+        original = self.account.call_method.side_effect
+
+        def call(method, params):
+            result = original(method, params)
+            if method == "crm.contact.get":
+                result["result"]["EMAIL"] = [
+                    {"VALUE": "internal@max.wazzup"},
+                    {"VALUE": "client@example.org"},
+                ]
+            return result
+
+        self.account.call_method.side_effect = call
+        card, _ = reader.load(15095)
+        self.assertEqual(card["address"], "Тестовый объект")
+        self.assertEqual(card["email"], "client@example.org")
+
+    def test_explicit_mapping_resolves_duplicate_titles(self):
+        fields = {**FIELDS, "UF_wrong": {"title": "Номер договора", "type": "string"}}
+        self.item["UF_wrong"] = "DO-NOT-USE"
+        reader = CardReader(self.account)
+        with (
+            override_settings(CONTRACTS_FIELD_MAP={"number": "UF_number"}),
+            patch.object(reader, "schema", return_value=fields),
+        ):
+            card, _ = reader.load(15095)
+        self.assertEqual(card["number"], "ТЕСТ-1")
+        self.assertNotIn("number", card["field_warnings"])
+
 
 @override_settings(
     CONTRACTS_ENABLED=True,
@@ -273,6 +321,43 @@ class ViewsTests(SimpleTestCase):
         self.assertEqual(response["Content-Type"], "application/zip")
         self.assertTrue(build.call_args.kwargs["passport_pending"])
         self.assertFalse(build.call_args.args[2][0].exists())
+
+    def test_schemes_follow_approved_template_when_crm_material_is_unresolved(self):
+        catalog_path = self.root / "catalog.json"
+        catalog = json.loads(catalog_path.read_text())
+        buffer = BytesIO()
+        Image.new("RGB", (20, 40), "white").save(buffer, format="PNG")
+        (self.root / "scheme.png").write_bytes(buffer.getvalue())
+        catalog["schemes"] = [
+            {"id": "scheme-a", "label": "Акрил", "material": "acrylic", "file": "scheme.png"},
+            {"id": "scheme-q", "label": "Кварц", "material": "quartz", "file": "scheme.png"},
+        ]
+        catalog_path.write_text(json.dumps(catalog))
+        self.item["UF_material"] = ""
+        card = self.client.get(self.url).json()
+        self.assertEqual(len(card["schemes"]), 2)
+        data = {
+            **form(),
+            "revision": card["revision"],
+            "product": "window",
+            "scheme_id": "scheme-a",
+            "attachment_ids": ["UF_specifications:10", "scheme-a"],
+        }
+        with (
+            patch("contracts.views.download", return_value=buffer.getvalue()),
+            patch("contracts.views.build_archive", return_value=b"ZIP"),
+        ):
+            response = self.client.post(
+                self.url + "/generate", json.dumps(data), content_type="application/json"
+            )
+        self.assertEqual(response.status_code, 200)
+        data.update(scheme_id="scheme-q", attachment_ids=["scheme-q"])
+        with patch("contracts.views.build_archive") as build:
+            response = self.client.post(
+                self.url + "/generate", json.dumps(data), content_type="application/json"
+            )
+        self.assertEqual(response.status_code, 400)
+        build.assert_not_called()
 
     def test_explicit_template_approval_is_required(self):
         data = {

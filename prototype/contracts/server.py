@@ -93,10 +93,10 @@ class Handler(BaseHTTPRequestHandler):
             card = dict(self.server.config['fields'])
             card['scheme'] = payment_from_fields(card)
             card['passport_pending'] = True
-            card['material_code'] = 'acrylic'
-            card['templates'] = [{'id': 'preliminary-acrylic', 'label': 'Предварительный договор · акрил', 'material': 'acrylic', 'recommended': True, 'max_days': 19}]
+            card.setdefault('material_code', 'acrylic' if 'акрил' in card.get('material', '').lower() else '')
+            card['templates'] = [{'id': 'preliminary-acrylic', 'label': 'Предварительный договор · акрил', 'material': 'acrylic', 'recommended': card['material_code'] == 'acrylic', 'max_days': 19}]
             card['attachments'] = [{'id': key, 'name': value.name, 'role': 'scheme' if key in self.server.scheme_ids else 'executive' if key in self.server.executive_ids else 'attachment'} for key, value in self.server.assets.items() if key not in self.server.library]
-            card['schemes'] = [{'id': key, 'name': value.name, 'role': 'scheme'} for key, value in self.server.library.items() if 'Акрил' in value.name]
+            card['schemes'] = [{'id': key, 'name': value.name, 'role': 'scheme', 'material': 'acrylic' if 'Акрил' in value.name else 'quartz'} for key, value in self.server.library.items()]
             self.send(200, card)
         elif path.startswith('/local-contracts/assets/'):
             asset = self.server.assets.get(path.rsplit('/', 1)[-1])

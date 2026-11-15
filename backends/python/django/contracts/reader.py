@@ -64,7 +64,9 @@ def enum_value(field, value):
         if str(item.get("ID", item.get("id"))) == str(value):
             return str(item.get("VALUE", item.get("value", "")))
     # Never guess an unresolved enumeration ID from a title or comment.
-    if field.get("type") in ("enumeration", "list"):
+    if field.get("type") in ("enumeration", "list", "iblock_element", "iblock_section") or str(
+        field.get("type", "")
+    ).startswith("rest_"):
         return ""
     return str(value)
 
@@ -134,8 +136,18 @@ class CardReader:
         def raw(name):
             return item.get(mapping.get(name, ""), "")
 
+        lookup_warnings = []
+
         def text(name):
-            return enum_value(fields.get(mapping.get(name), {}), raw(name))
+            field = fields.get(mapping.get(name), {})
+            value = raw(name)
+            if isinstance(value, list):
+                # Multiple references cannot be treated as a single material/payment choice.
+                value = value[0] if len(value) == 1 else ""
+            label = enum_value(field, value)
+            if raw(name) and not label and name not in lookup_warnings:
+                lookup_warnings.append(name)
+            return label
 
         contact_value = raw("customer")
         # Linked CRM fields can return a number, [number], or a C_123 reference.
@@ -146,7 +158,14 @@ class CardReader:
 
         def first_contact_value(key):
             values = contact.get(key) or []
-            return str(values[0].get("VALUE", "")) if values else ""
+            for entry in values:
+                value = str(entry.get("VALUE", "")).strip()
+                # Messenger pseudo-addresses are not the customer's email address.
+                if key == "EMAIL" and value.casefold().endswith(".wazzup"):
+                    continue
+                if value:
+                    return value
+            return ""
 
         try:
             category = int(item.get("categoryId", 0))
@@ -168,7 +187,7 @@ class CardReader:
             ).strip(),
             "phone": first_contact_value("PHONE"),
             "email": first_contact_value("EMAIL"),
-            "address": text("address"),
+            "address": text("address").split("|;|", 1)[0].strip(),
             "amount": text("amount"),
             "min_days": text("min_days") or "",
             "max_days": "",
@@ -181,6 +200,7 @@ class CardReader:
             "eligible": normalize(stage_name) == normalize(settings.CONTRACTS_STAGE_NAME),
             "passport_pending": True,
             "field_warnings": sorted(self.warnings),
+            "lookup_warnings": lookup_warnings,
         }
         # Money fields may return "71500.00|RUB"; the amount is not the paid advance.
         card["amount"] = card["amount"].split("|")[0]

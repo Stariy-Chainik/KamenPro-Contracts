@@ -35,11 +35,16 @@ const canGenerate = computed(() => loaded.value && template.value && templateCon
   && confirmed.value && mandatory.value.every(key => form[key].trim()) && totals.value.length === 3
   && (props.mode === 'local' || card.value?.eligible === true && Number(lookupId.value) === card.value.source_id)
   && product.value && (product.value !== 'window' || selectedScheme.value)
+  && choices.value.methods.some(item => item.value === form.method)
   && attachments.value.some(item => item.included)
   && !attachments.value.some(item => item.included && item.previewUnavailable))
+const librarySchemes = computed(() => {
+  const material = card.value?.templates?.find(item => item.id === template.value)?.material || card.value?.material_code
+  return (card.value?.schemes ?? []).filter(item => item.material === material || !item.material && props.mode === 'local')
+})
 const schemeItems = computed(() => [
   ...(card.value?.attachments ?? []),
-  ...(card.value?.schemes ?? [])
+  ...librarySchemes.value
 ].map(item => ({ label: item.name, value: item.id })))
 const choices = computed(() => ({
   variants: ['1', '2'].map(value => ({ label: t(`contracts.variant${value}`), value })),
@@ -54,6 +59,7 @@ watch([template, () => form.variant], () => {
   clearDownload()
 })
 watch(template, value => {
+  selectedScheme.value = ''
   const chosen = card.value?.templates?.find(item => item.id === value)
   if (chosen) form.max_days = chosen.max_days
 })
@@ -217,18 +223,20 @@ onUnmounted(() => {
             <B24Button :label="t('contracts.loadCard')" :loading="retrieving" :disabled="retrieving" @click="loadCard" />
           </div>
         </B24Card>
+        <B24Alert v-if="props.mode === 'local' && card?.stage" :title="t('contracts.snapshotStage', { stage: card.stage })" color="air-secondary" />
         <B24Alert v-if="error" color="air-primary-alert" :title="error" />
         <B24Skeleton v-if="initializing || retrieving" class="h-72" />
         <template v-if="loaded">
           <B24Alert v-if="props.mode === 'portal' && !card?.eligible" :title="t('contracts.wrongStage', { stage: card?.stage })" color="air-primary-alert" />
           <B24Alert v-if="card?.field_warnings?.length" :title="t('contracts.fieldWarnings')" color="air-secondary" />
+          <B24Alert v-if="card?.lookup_warnings?.length" :title="t('contracts.lookupWarnings')" color="air-secondary" />
           <B24Card>
             <template #header><h2 class="text-lg font-semibold">{{ t('contracts.source', { id: card?.source_id }) }}</h2></template>
             <p class="mb-4 text-sm">{{ t('contracts.sourceNote') }}</p>
             <div class="grid gap-4 md:grid-cols-2">
               <B24FormField :label="t('contracts.variant')"><B24Select v-model="form.variant" :items="choices.variants" class="w-full" /></B24FormField>
               <B24FormField :label="t('contracts.product')" required><B24Select v-model="product" :items="choices.products" :placeholder="t('contracts.choose')" class="w-full" /></B24FormField>
-              <B24FormField :label="t('contracts.template')" :help="t('contracts.recommendation', { material: card?.material })" required>
+              <B24FormField :label="t('contracts.template')" :help="t('contracts.recommendation', { material: card?.material || t(card?.lookup_warnings?.includes('material') ? 'contracts.unavailable' : 'contracts.empty') })" required>
                 <B24Select v-model="template" :items="choices.templates" :placeholder="t('contracts.choose')" class="w-full" />
               </B24FormField>
               <B24Checkbox v-model="templateConfirmed" :label="t('contracts.templateApproved')" class="self-center" />
@@ -247,7 +255,7 @@ onUnmounted(() => {
           </B24Card>
           <B24Card>
             <template #header><h2 class="text-lg font-semibold">{{ t('contracts.payment') }}</h2></template>
-            <p class="mb-4 text-sm">{{ t('contracts.paymentSource', { value: card?.payment_terms || t('contracts.empty'), amount: card?.prepayment_amount || t('contracts.empty') }) }}</p>
+            <p class="mb-4 text-sm">{{ t('contracts.paymentSource', { value: card?.payment_terms || t(card?.lookup_warnings?.includes('payment_terms') ? 'contracts.unavailable' : 'contracts.empty'), amount: card?.prepayment_amount || t('contracts.empty') }) }}</p>
             <div class="grid gap-4 md:grid-cols-2">
               <B24FormField :label="t('contracts.paymentSchedule')"><B24Select v-model="form.scheme" :items="choices.payments" class="w-full" /></B24FormField>
               <B24FormField :label="t('contracts.method')"><B24Select v-model="form.method" :items="choices.methods" class="w-full" /></B24FormField>
@@ -264,7 +272,7 @@ onUnmounted(() => {
               <B24Select v-model="selectedScheme" :items="schemeItems" :placeholder="t('contracts.choose')" class="w-full" />
             </B24FormField>
             <div class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3">
-              <B24Card v-for="item in card?.schemes" :key="item.id">
+              <B24Card v-for="item in librarySchemes" :key="item.id">
                 <img v-if="item.preview" :src="item.preview" :alt="item.name" class="h-28 w-full object-contain">
                 <p class="my-2 text-xs">{{ item.name }}</p>
                 <B24Button :label="t('contracts.selectScheme')" color="air-secondary" @click="selectedScheme = item.id" />

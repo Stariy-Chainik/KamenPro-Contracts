@@ -483,6 +483,9 @@
     "wrongStage": "Current stage: {stage}. Generation is available at Contract + advance payment.",
     "fieldWarnings": "Some card fields are ambiguous. Review the values or configure field mapping.",
     "passportPending": "The passport workflow is pending approval. Trial documents retain blank lines.",
-    "previewUnavailable": "Preview unavailable. Exclude the file or check its format and permissions."
+    "previewUnavailable": "Preview unavailable. Exclude the file or check its format and permissions.",
+    "lookupWarnings": "Reference labels are unavailable to this app. Select the template and payment terms manually.",
+    "unavailable": "label unavailable to the app",
+    "snapshotStage": "Card snapshot: stage \"{stage}\". The local trial does not change the CRM stage."
   }
 }

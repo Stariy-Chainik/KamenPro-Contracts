@@ -1,9 +1,10 @@
-export type Attachment = { id: string, name: string, role?: string, preview?: string, previewUnavailable?: boolean }
+export type Attachment = { id: string, name: string, role?: string, material?: string, preview?: string, previewUnavailable?: boolean }
 export type ContractCard = {
   revision?: string
   eligible?: boolean
   stage?: string
   field_warnings?: string[]
+  lookup_warnings?: string[]
   passport_pending?: boolean
   material_code?: string
   templates?: { id: string, label: string, material: string, recommended: boolean, max_days: number }[]

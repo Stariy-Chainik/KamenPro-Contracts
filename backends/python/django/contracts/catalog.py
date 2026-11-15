@@ -44,9 +44,14 @@ class Catalog:
             "schemes": [
                 {"id": s["id"], "name": s["label"], "material": s["material"], "role": "scheme"}
                 for s in self.schemes
-                if s["material"] == material
             ],
         }
+
+    def template_material(self, identifier):
+        entry = next((t for t in self.templates if t["id"] == identifier), None)
+        if not entry:
+            raise ContractError("Выбранный шаблон недоступен")
+        return entry["material"]
 
     def template(self, identifier, variant):
         if variant not in ("1", "2"):
@@ -56,9 +61,14 @@ class Catalog:
             raise ContractError("Выбранный шаблон недоступен")
         return private_path(self.root, entry["variants"][variant])
 
-    def scheme(self, identifier, material):
+    def scheme(self, identifier, material=None):
         entry = next(
-            (s for s in self.schemes if s["id"] == identifier and s["material"] == material), None
+            (
+                s
+                for s in self.schemes
+                if s["id"] == identifier and (material is None or s["material"] == material)
+            ),
+            None,
         )
         if not entry:
             raise ContractError("Выберите схему для материала заказа")
