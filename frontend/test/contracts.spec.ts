@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Attachment, ContractForm, SelectedAttachment } from '../app/utils/contracts'
-import { contractErrorKey, contractIssues, paymentAmounts, reconcileAttachments } from '../app/utils/contracts'
+import type { Attachment, ContractForm, ContractTemplate, SelectedAttachment } from '../app/utils/contracts'
+import { companyFields, contractErrorKey, contractIssues, paymentAmounts, reconcileAttachments } from '../app/utils/contracts'
 
 describe('contract payment preview', () => {
   it('shows all payment stages and keeps kopecks', () => {
@@ -54,6 +54,11 @@ describe('contract readiness', () => {
     template: 'preliminary-acrylic', templateConfirmed: true, product: 'other', schemeId: '',
     attachmentsConfirmed: true, attachments: [{ id: 'a', name: 'a.jpg', included: true }], passportPending: true
   }
+  const corporate: ContractTemplate = {
+    id: 'company-acrylic', label: 'Company', material: 'acrylic', recommended: true,
+    min_days: 12, max_days: 19, kind: 'turnkey', customer_type: 'company',
+    available_variants: ['1'], payment_schedules: ['100'], payment_methods: ['bank']
+  }
   it('permits a trial without passport or final drawing', () => {
     expect(contractIssues(form, selection)).toEqual([])
   })
@@ -71,5 +76,23 @@ describe('contract readiness', () => {
     expect(await contractErrorKey({ data: { code: 'wrong_stage' } })).toBe('stageChanged')
     expect(await contractErrorKey({ data: { code: 'SECRET_TOKEN', error: 'private data' } })).toBe('failed')
     expect(await contractErrorKey({ data: new Blob(['not JSON']) })).toBe('failed')
+  })
+  it('requests company details and permits only the source payment policy and variant', () => {
+    const company: ContractForm = { ...form, ...Object.fromEntries(companyFields.map(key => [key, 'Test'])),
+      customer: '', scheme: '100', method: 'bank', company_ogrn: '0'.repeat(13), company_inn: '0'.repeat(10),
+      company_kpp: '0'.repeat(9), company_bik: '0'.repeat(9), company_account: '0'.repeat(20), company_corr_account: '0'.repeat(20) }
+    const chosen = { ...selection, template: corporate.id, templateMeta: corporate }
+    expect(contractIssues(company, chosen)).toEqual([])
+    expect(contractIssues({ ...company, variant: '2', scheme: '70/30', method: 'cash' }, chosen))
+      .toEqual(expect.arrayContaining(['variant', 'payment', 'method']))
+    expect(contractIssues({ ...company, company_director: '' }, chosen)).toContain('company_director')
+  })
+  it('requires a pickup recipient and asks for a delegate name only when applicable', () => {
+    const pickup: ContractTemplate = { ...corporate, id: 'pickup-acrylic', kind: 'pickup', customer_type: 'individual', available_variants: ['1', '2'], payment_schedules: ['70/30', '80/20', '100'], payment_methods: ['cash', 'bank'] }
+    const chosen = { ...selection, template: pickup.id, templateMeta: pickup }
+    expect(contractIssues(form, chosen)).toContain('pickupRecipient')
+    expect(contractIssues({ ...form, pickup_recipient: 'self' }, chosen)).toEqual([])
+    expect(contractIssues({ ...form, pickup_recipient: 'delegate' }, chosen)).toContain('pickupDelegate')
+    expect(contractIssues({ ...form, pickup_recipient: 'self', scheme: '50/20/30' }, chosen)).toContain('payment')
   })
 })

@@ -1,13 +1,14 @@
 """Prepare private copies only; original templates remain untouched."""
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import shutil
-from .engine import prepare_template
+from backends.python.django.contracts.preparation import prepare_available
 
 
 def write_catalog(root):
+    if (root / 'catalog.json').exists():
+        return
     paths = sorted((root / 'schemes').glob('*.jpg'))
     catalog = {'templates': [{'id': 'preliminary-acrylic', 'label': 'Предварительный договор · акрил',
                              'material': 'acrylic', 'max_days': 19,
@@ -30,16 +31,7 @@ def main():
     args.private_dir.mkdir(mode=0o700, parents=True)
     manifest = []
     try:
-        for variant, glob in [('1', 'ИВ ПРЕДВАРИТЕЛЬНЫЙ*акрил*.docx'), ('2', '*ВИ ПРЕДВАРИТЕЛЬНЫЙ*акрил*.docx')]:
-            paths = list(args.templates.glob(glob))
-            if len(paths) != 1:
-                raise ValueError('Не найден единственный предварительный шаблон по акрилу')
-            source = paths[0]
-            prepare_template(source, args.private_dir / f'variant-{variant}.docx')
-            manifest.append({'variant': variant, 'source': source.name, 'sha256': hashlib.sha256(source.read_bytes()).hexdigest()})
-        (args.private_dir / 'schemes').mkdir()
-        for scheme in args.templates.glob('*.jpg'):
-            shutil.copyfile(scheme, args.private_dir / 'schemes' / scheme.name)
+        manifest = prepare_available(args.templates, args.private_dir)
         card = json.loads(args.card.read_text())
         (args.private_dir / 'assets').mkdir()
         for name in card['attachments']:

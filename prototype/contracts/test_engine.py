@@ -85,6 +85,7 @@ class HarnessTests(unittest.TestCase):
         self.tmp = TemporaryDirectory()
         root = Path(self.tmp.name)
         (root / 'card.json').write_text(json.dumps({'fields': {}, 'attachments': []}))
+        Document().save(root / 'variant-1.docx')
         self.server = LocalServer(('127.0.0.1', 0), root, 'http://127.0.0.1:3020')
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -118,6 +119,23 @@ class HarnessTests(unittest.TestCase):
             with urlopen(request) as response:
                 self.assertEqual(response.read(), b'ZIP')
             self.assertEqual(build.call_args.args[2], [self.server.assets['0']])
+
+    def test_unknown_template_and_mismatched_scheme_fail_before_build(self):
+        self.server.assets['0'] = Path(self.tmp.name) / 'some.png'
+        self.server.library['scheme-quartz'] = Path(self.tmp.name) / 'Стяжка Кварц.jpg'
+        self.server.assets.update(self.server.library)
+        self.server.scheme_ids.add('scheme-quartz')
+        for patch_data in (
+            {'template': 'pickup-quartz', 'attachment_ids': ['0']},
+            {'product': 'window', 'scheme_id': 'scheme-quartz', 'attachment_ids': ['0', 'scheme-quartz']},
+        ):
+            request = Request(self.base + '/local-contracts/generate', data=json.dumps({**valid_data(), **patch_data}).encode(), headers={
+                'Origin': 'http://127.0.0.1:3020', 'Authorization': 'Bearer ' + self.server.token()})
+            with self.subTest(patch_data=patch_data), patch('prototype.contracts.server.build_archive') as build:
+                with self.assertRaises(HTTPError) as err:
+                    urlopen(request)
+                self.assertEqual(err.exception.code, 400)
+                build.assert_not_called()
 
 
 if __name__ == '__main__':

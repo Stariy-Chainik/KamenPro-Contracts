@@ -13,9 +13,12 @@ import zipfile
 
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from docx.shared import Inches, Pt
 from PIL import Image
+
+from .definitions import COMPANY_FIELDS, definition
+from .package_fidelity import preserve_package_parts
 
 SCHEMES = {"70/30": (70, 0, 30), "80/20": (80, 0, 20), "50/20/30": (50, 20, 30), "100": (100, 0, 0)}
 METHODS = {
@@ -146,11 +149,39 @@ def amount_text(amount):
 
 
 def validate(data, *, passport_pending=False):
-    if data.get("template") != "preliminary-acrylic" or data.get("template_confirmed") is not True:
+    entry = definition(data.get("template"))
+    if data.get("template_confirmed") is not True:
         raise ValueError("Выберите и подтвердите шаблон")
+    if data.get("variant") not in entry["sources"]:
+        raise ValueError("Вариант оформления недоступен для выбранного шаблона")
+    if (
+        data.get("scheme") not in entry["payment_schedules"]
+        or data.get("method") not in entry["payment_methods"]
+    ):
+        raise ValueError("Выберите условия оплаты, предусмотренные шаблоном")
+    required = list(BASE_REQUIRED if passport_pending else REQUIRED)
+    if entry["customer_type"] == "company":
+        required.remove("customer")
+        required.extend(COMPANY_FIELDS)
+    if entry["kind"] == "pickup":
+        if data.get("pickup_recipient") not in ("self", "delegate"):
+            raise ValueError("Выберите получателя при самовывозе")
+        if data["pickup_recipient"] == "delegate":
+            required.append("pickup_delegate")
+    if entry["customer_type"] == "company":
+        for field, length in [
+            ("company_ogrn", 13),
+            ("company_inn", 10),
+            ("company_kpp", 9),
+            ("company_bik", 9),
+            ("company_account", 20),
+            ("company_corr_account", 20),
+        ]:
+            if not re.fullmatch(r"\d{" + str(length) + "}", str(data.get(field, ""))):
+                raise ValueError("Проверьте реквизиты организации")
     if data.get("product") not in ("window", "other"):
         raise ValueError("Укажите наличие подоконников")
-    for field in BASE_REQUIRED if passport_pending else REQUIRED:
+    for field in required:
         if not isinstance(data.get(field), str) or not data[field].strip():
             raise ValueError(f"Заполните поле: {field}")
         if len(data[field]) > 1000:
@@ -199,153 +230,41 @@ def all_paragraphs(document):
         for r in document.part.rels.values()
         if not r.is_external and r.reltype.endswith(("/header", "/footer"))
     ]:
-        for node in part.element.xpath(".//w:p"):
+        for node in part.element.iter(qn("w:p")):
             yield Paragraph(node, document)
 
 
-def prepare_template(source, target):
-    """Restricted adapter for the two reviewed preliminary acrylic templates."""
-    doc = Document(source)
-    body = doc.element.body
-    elements = list(body)
-    texts = ["".join(x.xpath(".//w:t/text()")).strip() for x in elements]
-    start = next(
-        i
-        for i, s in enumerate(texts)
-        if s.startswith("Приложение к Договору. Техническое задание.")
-    )
-    end = (
-        next(
-            i
-            for i in range(start + 1, len(texts))
-            if texts[i] == "Дополнительные условия к Договору"
-        )
-        - 2
-    )
-    assert texts[end].startswith("Приложение к Договору")
-    # Remove typed specifications and the spacer paragraphs preceding them.
-    while start > 0 and not texts[start - 1]:
-        start -= 1
-    for node in elements[start:end]:
-        body.remove(node)
-    body.insert(start, OxmlElement("w:p"))
-    body[start].append(OxmlElement("w:r"))
-    body[start][0].append(OxmlElement("w:t"))
-    body[start][0][0].text = "{{ATTACHMENTS}}"
-    # The built-in base scheme is replaced by the manager's selected file,
-    # and must never leak into orders without windowsills.
-    current = list(body)
-    current_texts = ["".join(x.xpath(".//w:t/text()")).strip() for x in current]
-    heading = next(
-        i
-        for i, text in enumerate(current_texts)
-        if text == "Схема подготовки основания для установки подоконников"
-    )
-    scheme_start = max(
-        i for i in range(heading) if current_texts[i].startswith("Приложение к Договору")
-    )
-    scheme_end = next(
-        i
-        for i in range(heading + 1, len(current_texts))
-        if current_texts[i].startswith("Приложение к Договору")
-    )
-    for node in current[scheme_start:scheme_end]:
-        body.remove(node)
-    paragraphs = list(all_paragraphs(doc))
+def prepare_template(source, target, template_id="preliminary-acrylic"):
+    from .preparation import prepare_document
 
-    def by_prefix(prefix):
-        matches = [p for p in paragraphs if p.text.strip().startswith(prefix)]
-        if len(matches) != 1:
-            raise ValueError(f"Шаблон не соответствует адаптеру: {prefix}")
-        return matches[0]
-
-    replace_paragraph(by_prefix("ДОГОВОР ПОДРЯДА №"), "ДОГОВОР ПОДРЯДА № {{number}}")
-    replace_paragraph(
-        by_prefix("г. Москва"),
-        "г. Москва                                                       {{date_display}}",
-    )
-    p = by_prefix("Гражданин(ка) РФ")
-    replace_paragraph(p, re.sub(r"_{3,}", "{{customer}}", p.text, count=1))
-    replace_paragraph(
-        by_prefix("3.1."),
-        "3.1. Общая стоимость Работ составляет: {{total_text}}, НДС не облагается в связи с применением Подрядчиком АУСН.",
-    )
-    p = by_prefix("2.1.")
-    replace_paragraph(
-        p,
-        re.sub(
-            r"от 12 \(двенадцати\), но не позднее 19 \(девятнадцати\)",
-            "от {{min_days}}, но не позднее {{max_days}}",
-            p.text,
-        ),
-    )
-    for prefix, slot in [
-        ("3.3.", "payment_heading"),
-        ("3.3.1.", "payment_first"),
-        ("3.3.2.", "payment_second"),
-        ("3.3.3.", "payment_last"),
-        ("3.4.1.", "payment_bank"),
-    ]:
-        # Exact numbered prefix avoids matching 3.3.1 for 3.3.
-        p = next(p for p in paragraphs if re.match(re.escape(prefix) + r"\s", p.text.strip()))
-        replace_paragraph(p, "{{" + slot + "}}")
-    prefixes = {
-        "ФИО:": "customer",
-        "Паспорт:": "passport",
-        "Дата выдачи:": "issued_date_display",
-        "Выдан органом:": "issued_by",
-        "Адрес регистрации:": "registration",
-        "Эл. почта:": "email",
-        "Конт. телефон:": "phone",
-        "Доп. конт. телефон:": "extra_phone",
-    }
-    for p in paragraphs:
-        if p.text.strip() in prefixes:
-            replace_paragraph(p, p.text.strip() + " {{" + prefixes[p.text.strip()] + "}}")
-        if p.text.strip().startswith("Я, ___"):
-            text = p.text
-            for name in ("customer", "registration", "passport"):
-                text = re.sub(r"_{3,}", "{{" + name + "}}", text, count=1)
-            replace_paragraph(p, text)
-    for p in paragraphs:
-        if re.match(r"^\s*_{5,}\s*2026 г\.", p.text):
-            replace_paragraph(
-                p,
-                "{{date_display}}                       __________________ /____________________________/",
-            )
-    for p in paragraphs:
-        if p.text.strip().startswith("Договор Подряда №"):
-            replace_paragraph(p, "Договор Подряда № {{number}} от {{date_display}}")
-    # Object address is an explicit additional slot below section 13.
-    by_prefix("13. РЕКВИЗИТЫ").insert_paragraph_before("Адрес Объекта: {{address}}")
-    # Every generated page is visibly a local trial document.
-    header = doc.sections[0].header.paragraphs[0]
-    header.text = "ПРОБНЫЙ ДОГОВОР — ДЛЯ ПРОВЕРКИ"
-    header.runs[0].font.size = Pt(9)
-    # Remove orphan image relationships from the deleted typed specification.
-    used = {
-        value
-        for node in doc.element.iter()
-        for key, value in node.attrib.items()
-        if key.endswith(("}embed", "}id"))
-    }
-    for rid, rel in list(doc.part.rels.items()):
-        if rel.reltype.endswith("/image") and rid not in used:
-            doc.part.drop_rel(rid)
-    doc.core_properties.author = ""
-    doc.core_properties.last_modified_by = ""
-    doc.core_properties.comments = ""
-    doc.save(target)
+    return prepare_document(source, target, template_id)
 
 
 def build_docx(template, data, assets, target, *, passport_pending=False):
     validate(data, passport_pending=passport_pending)
     if passport_pending:
         data = {**data, **{name: "____________________" for name in PASSPORT_FIELDS}}
+    entry = definition(data["template"])
     doc = Document(template)
+    if entry["kind"] == "pickup" and data["pickup_recipient"] == "self":
+        removing = False
+        for node in list(doc.element.body):
+            text = "".join(n.text or "" for n in node.iter(qn("w:t"))).strip()
+            if text == "ДОВЕРЕННОСТЬ":
+                removing = True
+            elif removing and (
+                text.casefold().startswith("приложение")
+                or list(node.iter(qn("w:drawing")))
+                or list(node.iter(qn("w:pict")))
+            ):
+                removing = False
+            if removing:
+                doc.element.body.remove(node)
     first, second, last = payments(data["amount"], data["scheme"])
     percents = SCHEMES[data["scheme"]]
     values = {k: str(v) for k, v in data.items() if isinstance(v, (str, int))}
+    if entry["customer_type"] == "company":
+        values["customer"] = data["company_director"]
     values.update(
         date_display=date.fromisoformat(data["date"]).strftime("%d.%m.%Y"),
         issued_date_display="____________________"
@@ -366,11 +285,18 @@ def build_docx(template, data, assets, target, *, passport_pending=False):
         if second
         else "3.3.2. Дополнительная предоплата после контрольного замера не предусмотрена."
     )
-    moment = "в момент доставки" if data["method"] == "cash" else "перед доставкой"
+    moment = (
+        "в момент приёмки Работ и подписания Акта выполненных работ"
+        if entry["kind"] == "pickup"
+        else "в момент доставки"
+        if data["method"] == "cash"
+        else "перед доставкой"
+    )
+    last_number = "3.3.3." if entry["kind"] == "preliminary" else "3.3.2."
     values["payment_last"] = (
-        f"3.3.3. Оставшиеся {percents[2]}% от стоимости Договора, {amount_text(last)}, Заказчик оплачивает {moment}."
+        f"{last_number} Оставшиеся {percents[2]}% от стоимости Договора, {amount_text(last)}, Заказчик оплачивает {moment}."
         if last
-        else "3.3.3. Доплата при доставке не предусмотрена: стоимость Договора оплачена полностью по п. 3.3.1."
+        else f"{last_number} Доплата при {'приёмке' if entry['kind'] == 'pickup' else 'доставке'} не предусмотрена: стоимость Договора оплачена полностью по п. 3.3.1."
     )
     values["payment_bank"] = (
         "3.4.1. При оплате по счёту применяется график и суммы, указанные в п. 3.3 настоящего Договора."
@@ -411,6 +337,7 @@ def build_docx(template, data, assets, target, *, passport_pending=False):
         Paragraph(sibling, doc).paragraph_format.page_break_before = True
     anchor._p.getparent().remove(anchor._p)
     doc.save(target)
+    preserve_package_parts(template, target)
 
 
 def convert_pdf(docx, target):

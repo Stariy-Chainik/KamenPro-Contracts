@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from django.conf import settings
+from .definitions import definition, public_definition
 
 
 class ContractError(ValueError):
@@ -33,13 +34,7 @@ class Catalog:
     def public(self, material=""):
         return {
             "templates": [
-                {
-                    "id": t["id"],
-                    "label": t["label"],
-                    "material": t["material"],
-                    "recommended": t["material"] == material,
-                    "max_days": t.get("max_days", 19),
-                }
+                public_definition(definition(t["id"]), t["variants"], material)
                 for t in self.templates
             ],
             "schemes": [
@@ -52,11 +47,13 @@ class Catalog:
         entry = next((t for t in self.templates if t["id"] == identifier), None)
         if not entry:
             raise ContractError("Выбранный шаблон недоступен")
-        return entry["material"]
+        return definition(identifier)["material"]
 
     def template(self, identifier, variant):
         if variant not in ("1", "2"):
             raise ContractError("Выберите вариант оформления")
+        if variant not in definition(identifier)["sources"]:
+            raise ContractError("Вариант оформления недоступен для выбранного шаблона")
         entry = next((t for t in self.templates if t["id"] == identifier), None)
         if not entry or variant not in entry.get("variants", {}):
             raise ContractError("Выбранный шаблон недоступен")

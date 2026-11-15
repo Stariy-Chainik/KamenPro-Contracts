@@ -1,0 +1,155 @@
+[
+  {
+    "id": "preliminary-acrylic",
+    "label": "Предварительный договор · акрил",
+    "material": "acrylic",
+    "kind": "preliminary",
+    "customer_type": "individual",
+    "min_days": 12,
+    "max_days": 19,
+    "payment_schedules": [
+      "70/30",
+      "80/20",
+      "50/20/30",
+      "100"
+    ],
+    "payment_methods": [
+      "online",
+      "cash",
+      "bank"
+    ],
+    "sources": {
+      "1": "66ee8a6e29c0d44fe6936e56310764f3bd1117feb3d5c5512d48dbbc4abf44c0",
+      "2": "69baa2917b0667af87f01b21900ef0465d09218e21b5252f4ae716ef68414b5a"
+    }
+  },
+  {
+    "id": "turnkey-acrylic",
+    "label": "Под ключ · акрил",
+    "material": "acrylic",
+    "kind": "turnkey",
+    "customer_type": "individual",
+    "min_days": 12,
+    "max_days": 19,
+    "payment_schedules": [
+      "70/30",
+      "80/20",
+      "100"
+    ],
+    "payment_methods": [
+      "online",
+      "cash",
+      "bank"
+    ],
+    "sources": {
+      "1": "dfffb66a32edca8da12a413d5266fe278710505f5eb33ed41797d062ff4ffffa",
+      "2": "0348e26da10d505ffd6722f66d0d489f922d0337c7280b5f4129104e18ddfd89"
+    }
+  },
+  {
+    "id": "pickup-acrylic",
+    "label": "Самовывоз · акрил",
+    "material": "acrylic",
+    "kind": "pickup",
+    "customer_type": "individual",
+    "min_days": 12,
+    "max_days": 19,
+    "payment_schedules": [
+      "70/30",
+      "80/20",
+      "100"
+    ],
+    "payment_methods": [
+      "cash",
+      "bank"
+    ],
+    "sources": {
+      "1": "d892abbaa58c2e8717f359227885c33a62b80d00f7e41bfc845ef304c4f6b901",
+      "2": "80a6e26b0d6830c5dc2462bb7815307b835c81b3697ac5168731438374b8c535"
+    }
+  },
+  {
+    "id": "company-acrylic",
+    "label": "Для юрлиц · акрил",
+    "material": "acrylic",
+    "kind": "turnkey",
+    "customer_type": "company",
+    "min_days": 12,
+    "max_days": 19,
+    "payment_schedules": [
+      "100"
+    ],
+    "payment_methods": [
+      "bank"
+    ],
+    "sources": {
+      "1": "d33c5ec5b6678ff54c2c1f6f0c801ceb4c1c7dbb538484fe3d6b5e9ad953edfb"
+    }
+  },
+  {
+    "id": "preliminary-quartz",
+    "label": "Предварительный договор · кварц",
+    "material": "quartz",
+    "kind": "preliminary",
+    "customer_type": "individual",
+    "min_days": 12,
+    "max_days": 19,
+    "payment_schedules": [
+      "70/30",
+      "80/20",
+      "50/20/30",
+      "100"
+    ],
+    "payment_methods": [
+      "online",
+      "cash",
+      "bank"
+    ],
+    "sources": {
+      "1": "8f4d1dd0fefff658fe61c41277dcab7706628911fe46478d90de0749d236a4dc",
+      "2": "8e6f189d1101bc57cf11a83e79b20fddabab6a3cff6e104fbed56373326a32cd"
+    }
+  },
+  {
+    "id": "turnkey-quartz",
+    "label": "Под ключ · кварц",
+    "material": "quartz",
+    "kind": "turnkey",
+    "customer_type": "individual",
+    "min_days": 12,
+    "max_days": 19,
+    "payment_schedules": [
+      "70/30",
+      "80/20",
+      "100"
+    ],
+    "payment_methods": [
+      "online",
+      "cash",
+      "bank"
+    ],
+    "sources": {
+      "1": "dc3f8d01309dd47e0bcc77f74e92ef29714692fef7240b1940c44b98325579c7",
+      "2": "b7ec329534f6a06e859092afdf0cb6df0bfc641351550d85a8019d7a419316bf"
+    }
+  },
+  {
+    "id": "company-quartz",
+    "label": "Для юрлиц · кварц",
+    "material": "quartz",
+    "kind": "turnkey",
+    "customer_type": "company",
+    "min_days": 12,
+    "max_days": 19,
+    "payment_schedules": [
+      "100"
+    ],
+    "payment_methods": [
+      "bank"
+    ],
+    "sources": {
+      "1": "f2f52a1fbfdf092282b3e5f43d3c1259f653181d058b56497a356d07abea98b8",
+      "2": "b4b7603e2e7a70262a8ccc96c8feb8c29eb8550c0ee2ad94d8acf5037607c9ac"
+    }
+  }
+]

@@ -14,6 +14,7 @@ import time
 from urllib.parse import urlsplit
 
 from .engine import build_archive, payment_from_fields
+from backends.python.django.contracts.definitions import definition, public_definition
 
 
 def encode(value):
@@ -27,6 +28,8 @@ class LocalServer(HTTPServer):
         self.origin = origin
         self.secret = secrets.token_bytes(32)
         self.config = json.loads((self.private / 'card.json').read_text())
+        catalog_path = self.private / 'catalog.json'
+        self.catalog = json.loads(catalog_path.read_text()) if catalog_path.exists() else {'templates': [{'id': 'preliminary-acrylic', 'variants': {variant: f'variant-{variant}.docx' for variant in ('1','2') if (self.private / f'variant-{variant}.docx').is_file()}}]}
         self.assets = {str(i): self.private / 'assets' / name for i, name in enumerate(self.config['attachments'])}
         self.library = {f'scheme-{i}': path for i, path in enumerate(sorted((self.private / 'schemes').glob('*.jpg')))}
         self.scheme_ids = {key for key, path in self.assets.items() if path.name in self.config.get('scheme_attachment_names', [])} | set(self.library)
@@ -94,7 +97,7 @@ class Handler(BaseHTTPRequestHandler):
             card['scheme'] = payment_from_fields(card)
             card['passport_pending'] = True
             card.setdefault('material_code', 'acrylic' if 'акрил' in card.get('material', '').lower() else '')
-            card['templates'] = [{'id': 'preliminary-acrylic', 'label': 'Предварительный договор · акрил', 'material': 'acrylic', 'recommended': card['material_code'] == 'acrylic', 'max_days': 19}]
+            card['templates'] = [public_definition(definition(entry['id']), entry['variants'], card['material_code']) for entry in self.server.catalog['templates'] if entry['variants']]
             card['attachments'] = [{'id': key, 'name': value.name, 'role': 'scheme' if key in self.server.scheme_ids else 'executive' if key in self.server.executive_ids else 'attachment'} for key, value in self.server.assets.items() if key not in self.server.library]
             card['schemes'] = [{'id': key, 'name': value.name, 'role': 'scheme', 'material': 'acrylic' if 'Акрил' in value.name else 'quartz'} for key, value in self.server.library.items()]
             self.send(200, card)
@@ -151,16 +154,28 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('Выберите приложения без повторов')
             if any(key not in self.server.assets for key in ids):
                 raise ValueError('Неизвестное приложение')
+            entry = next((entry for entry in self.server.catalog['templates'] if entry['id'] == data.get('template')), None)
+            if not entry:
+                raise ValueError('Выбранный шаблон недоступен')
+            selected_definition = definition(entry['id'])
             selected_schemes = set(ids) & self.server.scheme_ids
             if data.get('product') == 'window':
                 if not data.get('scheme_id') or selected_schemes != {data['scheme_id']}:
                     raise ValueError('Для подоконников выберите одну схему')
+                library_scheme = self.server.library.get(data['scheme_id'])
+                if library_scheme:
+                    material = 'acrylic' if 'Акрил' in library_scheme.name else 'quartz'
+                    if material != selected_definition['material']:
+                        raise ValueError('Выберите схему для материала шаблона')
             elif selected_schemes:
                 raise ValueError('Схемы применяются только к подоконникам')
             variant = data.get('variant')
             if variant not in ('1', '2'):
                 raise ValueError('Выберите вариант оформления')
-            result = build_archive(self.server.private / f'variant-{variant}.docx', data, [self.server.assets[key] for key in ids], passport_pending=True)
+            template = (self.server.private / entry['variants'][variant]).resolve()
+            if not template.is_relative_to(self.server.private):
+                raise ValueError('Шаблон недоступен')
+            result = build_archive(template, data, [self.server.assets[key] for key in ids], passport_pending=True)
             self.send(200, result, 'application/zip')
         except (ValueError, KeyError, TypeError):
             self.send(400, {'error': 'Проверьте обязательные поля, даты, оплату и выбранные приложения'})

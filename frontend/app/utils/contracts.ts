@@ -1,4 +1,11 @@
 export type Attachment = { id: string, name: string, role?: string, material?: string, preview?: string, previewUnavailable?: boolean }
+export type ContractTemplate = {
+  id: string, label: string, material: string, recommended: boolean, min_days: number, max_days: number,
+  kind: 'preliminary' | 'turnkey' | 'pickup', customer_type: 'individual' | 'company',
+  available_variants: string[], payment_schedules: string[], payment_methods: string[]
+}
+export const companyFields = ['company_name', 'company_ogrn', 'company_inn', 'company_kpp', 'company_address', 'company_director', 'company_director_genitive', 'company_bank', 'company_account', 'company_bik', 'company_corr_account'] as const
+export type CompanyField = typeof companyFields[number]
 export type ContractCard = {
   revision?: string
   eligible?: boolean
@@ -7,7 +14,7 @@ export type ContractCard = {
   lookup_warnings?: string[]
   passport_pending?: boolean
   material_code?: string
-  templates?: { id: string, label: string, material: string, recommended: boolean, max_days: number }[]
+  templates?: ContractTemplate[]
   source_id: number
   number: string
   customer: string
@@ -64,20 +71,34 @@ export function reconcileAttachments(current: SelectedAttachment[], source: Atta
   return result
 }
 
-export type ContractForm = {
+export type ContractForm = Partial<Record<CompanyField, string>> & {
   variant: string, number: string, date: string, customer: string, phone: string, email: string,
   address: string, amount: string, scheme: string, method: string,
   min_days: number | undefined, max_days: number | undefined,
-  passport: string, issued_by: string, issued_date: string, registration: string
+  passport: string, issued_by: string, issued_date: string, registration: string,
+  pickup_recipient?: string, pickup_delegate?: string
 }
 
 export function contractIssues(form: ContractForm, selection: {
   template: string, templateConfirmed: boolean, product: string, schemeId: string,
-  attachmentsConfirmed: boolean, attachments: SelectedAttachment[], passportPending: boolean
+  attachmentsConfirmed: boolean, attachments: SelectedAttachment[], passportPending: boolean,
+  templateMeta?: ContractTemplate
 }): string[] {
   const issues: string[] = []
+  const meta = selection.templateMeta
   for (const field of ['number', 'customer', 'phone', 'address'] as const) {
+    if (field === 'customer' && meta?.customer_type === 'company') continue
     if (!form[field].trim()) issues.push(field)
+  }
+  if (meta?.customer_type === 'company') {
+    for (const field of companyFields) if (!form[field]?.trim()) issues.push(field)
+    for (const [field, length] of Object.entries({ company_ogrn: 13, company_inn: 10, company_kpp: 9, company_bik: 9, company_account: 20, company_corr_account: 20 })) {
+      if (form[field as CompanyField]?.trim() && !new RegExp(`^\\d{${length}}$`).test(form[field as CompanyField]!)) issues.push(field)
+    }
+  }
+  if (meta?.kind === 'pickup') {
+    if (!['self', 'delegate'].includes(form.pickup_recipient ?? '')) issues.push('pickupRecipient')
+    if (form.pickup_recipient === 'delegate' && !form.pickup_delegate?.trim()) issues.push('pickupDelegate')
   }
   const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value)
     && !value.startsWith('0000-')
@@ -85,8 +106,9 @@ export function contractIssues(form: ContractForm, selection: {
     && new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value
   if (!validDate(form.date)) issues.push('date')
   if (amountInKopecks(form.amount) === null) issues.push('amount')
-  if (!['70/30', '80/20', '50/20/30', '100'].includes(form.scheme)) issues.push('payment')
-  if (!['online', 'cash', 'bank'].includes(form.method)) issues.push('method')
+  if (!(meta?.payment_schedules ?? ['70/30', '80/20', '50/20/30', '100']).includes(form.scheme)) issues.push('payment')
+  if (!(meta?.payment_methods ?? ['online', 'cash', 'bank']).includes(form.method)) issues.push('method')
+  if (meta && !meta.available_variants.includes(form.variant)) issues.push('variant')
   if (!Number.isInteger(form.min_days) || !Number.isInteger(form.max_days)
     || form.min_days! < 1 || form.max_days! < form.min_days! || form.max_days! > 365) issues.push('days')
   if (!selection.template) issues.push('template')

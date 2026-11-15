@@ -280,7 +280,8 @@ class ViewsTests(SimpleTestCase):
         self.assertEqual(response["Cache-Control"], "no-store")
         self.assertTrue(response.json()["passport_pending"])
         self.assertNotIn("SECRET", response.content.decode())
-        self.assertNotIn("variants", response.content.decode())
+        self.assertNotIn("variants", response.json()["templates"][0])
+        self.assertNotIn("sources", response.json()["templates"][0])
 
     def test_other_file_id_is_rejected_before_download(self):
         with patch("contracts.views.download") as download:
