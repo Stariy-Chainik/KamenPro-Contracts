@@ -1,0 +1,305 @@
+<script setup lang="ts">
+import type { Attachment, ContractCard } from '~/utils/contracts'
+import { paymentAmounts } from '~/utils/contracts'
+
+const props = defineProps<{ mode: 'local' | 'portal', itemId?: number }>()
+const lookupId = ref(props.itemId ? String(props.itemId) : '')
+const initializing = ref(true)
+const retrieving = ref(false)
+const { t, setLocale, locales: localesI18n } = useI18n()
+const { processErrorGlobal, initApp, b24Helper, destroyB24Helper } = useAppInit('Contracts')
+const api = useApiStore()
+const config = useRuntimeConfig()
+const loaded = ref(false)
+const busy = ref(false)
+const error = ref('')
+const download = ref('')
+const card = ref<ContractCard>()
+const attachments = ref<(Attachment & { included: boolean })[]>([])
+const confirmed = ref(false)
+const templateConfirmed = ref(false)
+const template = ref('')
+const product = ref('')
+const selectedScheme = ref('')
+const form = reactive({
+  variant: '1', number: '', date: '', customer: '', phone: '', email: '',
+  address: '', amount: '', scheme: '', method: '', min_days: 12, max_days: 19,
+  passport: '', issued_by: '', issued_date: '', registration: ''
+})
+const allFields = ['number', 'date', 'customer', 'phone', 'email', 'address', 'amount', 'passport', 'issued_by', 'issued_date', 'registration'] as const
+const uploadedFiles = ref<Attachment[]>([])
+const fields = computed(() => allFields.filter(key => !card.value?.passport_pending || !['passport', 'issued_by', 'issued_date', 'registration'].includes(key)))
+const mandatory = computed(() => fields.value.filter(key => key !== 'email'))
+const totals = computed(() => paymentAmounts(form.amount, form.scheme))
+const canGenerate = computed(() => loaded.value && template.value && templateConfirmed.value
+  && confirmed.value && mandatory.value.every(key => form[key].trim()) && totals.value.length === 3
+  && (props.mode === 'local' || card.value?.eligible === true && Number(lookupId.value) === card.value.source_id)
+  && product.value && (product.value !== 'window' || selectedScheme.value)
+  && attachments.value.some(item => item.included)
+  && !attachments.value.some(item => item.included && item.previewUnavailable))
+const schemeItems = computed(() => [
+  ...(card.value?.attachments ?? []),
+  ...(card.value?.schemes ?? [])
+].map(item => ({ label: item.name, value: item.id })))
+const choices = computed(() => ({
+  variants: ['1', '2'].map(value => ({ label: t(`contracts.variant${value}`), value })),
+  products: [{ label: t('contracts.window'), value: 'window' }, { label: t('contracts.other'), value: 'other' }],
+  templates: (card.value?.templates ?? []).map(item => ({ label: item.label + (item.recommended ? ` · ${t('contracts.recommended')}` : ''), value: item.id })),
+  payments: ['70/30', '80/20', '50/20/30', '100'],
+  methods: ['online', 'cash', 'bank'].map(value => ({ label: t(`contracts.${value}`), value }))
+}))
+watch(form, () => { confirmed.value = false; clearDownload() })
+watch([template, () => form.variant], () => {
+  templateConfirmed.value = false
+  clearDownload()
+})
+watch(template, value => {
+  const chosen = card.value?.templates?.find(item => item.id === value)
+  if (chosen) form.max_days = chosen.max_days
+})
+watch([product, selectedScheme], () => {
+  const previous = new Map(attachments.value.map(item => [item.id, item.included]))
+  attachments.value = [...(card.value?.attachments ?? []), ...uploadedFiles.value].filter(item => item.role !== 'scheme'
+    && !(product.value === 'window' && item.id === selectedScheme.value))
+    .map(item => ({ ...item, included: previous.get(item.id) ?? true }))
+  if (product.value === 'window' && selectedScheme.value) {
+    const chosen = [...(card.value?.attachments ?? []), ...(card.value?.schemes ?? [])].find(item => item.id === selectedScheme.value)
+    if (chosen) attachments.value.push({ ...chosen, included: true, role: 'scheme' })
+  }
+  confirmed.value = false
+  clearDownload()
+})
+async function request<T>(path: string, body?: Record<string, unknown>): Promise<T> {
+  if (props.mode === 'local') return await api.localContractCall<T>(path, body)
+  return await api.contractCall<T>(path === 'card' ? Number(lookupId.value) : card.value!.source_id, path, body)
+}
+function clearDownload() {
+  if (download.value) URL.revokeObjectURL(download.value)
+  download.value = ''
+}
+function move(index: number, direction: number) {
+  const other = index + direction
+  if (other < 0 || other >= attachments.value.length) return
+  const item = attachments.value.splice(index, 1)[0]!
+  attachments.value.splice(other, 0, item)
+  confirmed.value = false
+  clearDownload()
+}
+function changeIncluded() {
+  confirmed.value = false
+  clearDownload()
+}
+async function uploadExecutive(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0]
+  if (!file || file.size > 10_000_000) { error.value = t('contracts.fileError'); return }
+  busy.value = true
+  try {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.onerror = reject
+      reader.readAsDataURL(file)
+    })
+    const item = await request<Attachment>('executive', { name: file.name, data: dataUrl.split(',')[1] })
+    item.preview = URL.createObjectURL(file)
+    uploadedFiles.value.push(item)
+    attachments.value.push({ ...item, included: true })
+    confirmed.value = false
+    clearDownload()
+    error.value = ''
+  } catch { error.value = t('contracts.fileError') } finally { busy.value = false }
+}
+async function generate() {
+  if (!canGenerate.value || busy.value) return
+  busy.value = true
+  error.value = ''
+  clearDownload()
+  try {
+    const blob = await request<Blob>('generate', {
+      revision: card.value?.revision,
+      ...form, template: template.value, template_confirmed: templateConfirmed.value,
+      product: product.value, scheme_id: product.value === 'window' ? selectedScheme.value : '',
+      attachment_ids: attachments.value.filter(item => item.included).map(item => item.id),
+      attachments_confirmed: confirmed.value
+    })
+    // This block is deferred; clear any retained manual fields after generation.
+    form.passport = ''
+    form.issued_by = ''
+    form.issued_date = ''
+    form.registration = ''
+    await nextTick()
+    download.value = URL.createObjectURL(blob)
+  } catch {
+    error.value = t('contracts.failed')
+  } finally {
+    busy.value = false
+  }
+}
+async function loadCard() {
+  if (retrieving.value || !/^[1-9]\d*$/.test(lookupId.value) && props.mode === 'portal') return
+  retrieving.value = true
+  loaded.value = false
+  error.value = ''
+  clearDownload()
+  for (const item of [...(card.value?.attachments ?? []), ...(card.value?.schemes ?? [])]) {
+    if (item.preview) URL.revokeObjectURL(item.preview)
+  }
+  for (const item of uploadedFiles.value) if (item.preview) URL.revokeObjectURL(item.preview)
+  uploadedFiles.value = []
+  attachments.value = []
+  template.value = ''
+  product.value = ''
+  selectedScheme.value = ''
+  confirmed.value = false
+  templateConfirmed.value = false
+  try {
+    card.value = await request<ContractCard>('card')
+    for (const key of ['number', 'customer', 'phone', 'email', 'address', 'amount', 'scheme', 'method', 'min_days', 'max_days'] as const) {
+      Object.assign(form, { [key]: card.value[key] })
+    }
+    form.date = ''
+    form.passport = ''
+    form.issued_by = ''
+    form.issued_date = ''
+    form.registration = ''
+    const all = [...card.value.attachments, ...card.value.schemes]
+    for (const item of all) {
+      try {
+        item.preview = URL.createObjectURL(await request<Blob>(`assets/${encodeURIComponent(item.id)}`))
+      } catch {
+        item.previewUnavailable = true
+      }
+    }
+    attachments.value = card.value.attachments.filter(item => item.role !== 'scheme').map(item => ({ ...item, included: true }))
+    loaded.value = true
+  } catch {
+    error.value = t('contracts.loadFailed')
+  } finally {
+    retrieving.value = false
+  }
+}
+onMounted(async () => {
+  try {
+    if (props.mode === 'local') {
+      if (!import.meta.dev || String(config.public.contractPrototype) !== '1') throw new Error('Local prototype is disabled')
+      await setLocale('ru')
+    } else {
+      const { $initializeB24Frame } = useNuxtApp()
+      await initApp(await $initializeB24Frame(), localesI18n, setLocale)
+    }
+    if (props.mode === 'local' || lookupId.value) await loadCard()
+  } catch (failure) {
+    processErrorGlobal(failure)
+  } finally {
+    initializing.value = false
+  }
+})
+onUnmounted(() => {
+  if (b24Helper.value) destroyB24Helper()
+  clearDownload()
+  for (const item of [...(card.value?.attachments ?? []), ...(card.value?.schemes ?? []), ...uploadedFiles.value]) {
+    if (item.preview) URL.revokeObjectURL(item.preview)
+  }
+})
+</script>
+
+<template>
+  <B24DashboardPanel id="local-contracts" :b24ui="{ body: 'p-5 overflow-y-auto' }">
+    <template #header>
+      <B24DashboardNavbar :title="t('contracts.title')" />
+    </template>
+    <template #body>
+      <div class="mx-auto max-w-5xl space-y-5 pb-12">
+        <B24Alert color="air-primary" :title="t(props.mode === 'local' ? 'contracts.localTitle' : 'contracts.readOnlyTitle')" :description="t(props.mode === 'local' ? 'contracts.localDescription' : 'contracts.readOnlyDescription')" />
+        <B24Card v-if="props.mode === 'portal' && !initializing">
+          <div class="flex items-end gap-4">
+            <B24FormField :label="t('contracts.cardId')"><B24Input v-model="lookupId" inputmode="numeric" :disabled="retrieving" /></B24FormField>
+            <B24Button :label="t('contracts.loadCard')" :loading="retrieving" :disabled="retrieving" @click="loadCard" />
+          </div>
+        </B24Card>
+        <B24Alert v-if="error" color="air-primary-alert" :title="error" />
+        <B24Skeleton v-if="initializing || retrieving" class="h-72" />
+        <template v-if="loaded">
+          <B24Alert v-if="props.mode === 'portal' && !card?.eligible" :title="t('contracts.wrongStage', { stage: card?.stage })" color="air-primary-alert" />
+          <B24Alert v-if="card?.field_warnings?.length" :title="t('contracts.fieldWarnings')" color="air-secondary" />
+          <B24Card>
+            <template #header><h2 class="text-lg font-semibold">{{ t('contracts.source', { id: card?.source_id }) }}</h2></template>
+            <p class="mb-4 text-sm">{{ t('contracts.sourceNote') }}</p>
+            <div class="grid gap-4 md:grid-cols-2">
+              <B24FormField :label="t('contracts.variant')"><B24Select v-model="form.variant" :items="choices.variants" class="w-full" /></B24FormField>
+              <B24FormField :label="t('contracts.product')" required><B24Select v-model="product" :items="choices.products" :placeholder="t('contracts.choose')" class="w-full" /></B24FormField>
+              <B24FormField :label="t('contracts.template')" :help="t('contracts.recommendation', { material: card?.material })" required>
+                <B24Select v-model="template" :items="choices.templates" :placeholder="t('contracts.choose')" class="w-full" />
+              </B24FormField>
+              <B24Checkbox v-model="templateConfirmed" :label="t('contracts.templateApproved')" class="self-center" />
+            </div>
+          </B24Card>
+          <B24Card>
+            <template #header><h2 class="text-lg font-semibold">{{ t('contracts.data') }}</h2></template>
+            <B24Alert v-if="card?.passport_pending" :title="t('contracts.passportPending')" color="air-secondary" class="mb-4" />
+            <div class="grid gap-4 md:grid-cols-2">
+              <B24FormField v-for="key in fields" :key="key" :label="t(`contracts.fields.${key}`)" :required="key !== 'email'">
+                <B24Input v-model="form[key]" :type="key === 'date' || key === 'issued_date' ? 'date' : 'text'" :autocomplete="key.startsWith('issued') || key === 'passport' || key === 'registration' ? 'off' : undefined" class="w-full" />
+              </B24FormField>
+              <B24FormField :label="t('contracts.minDays')"><B24InputNumber v-model="form.min_days" :min="1" :max="365" /></B24FormField>
+              <B24FormField :label="t('contracts.maxDays')" :help="t('contracts.maxDaysHelp')"><B24InputNumber v-model="form.max_days" :min="form.min_days" :max="365" /></B24FormField>
+            </div>
+          </B24Card>
+          <B24Card>
+            <template #header><h2 class="text-lg font-semibold">{{ t('contracts.payment') }}</h2></template>
+            <p class="mb-4 text-sm">{{ t('contracts.paymentSource', { value: card?.payment_terms || t('contracts.empty'), amount: card?.prepayment_amount || t('contracts.empty') }) }}</p>
+            <div class="grid gap-4 md:grid-cols-2">
+              <B24FormField :label="t('contracts.paymentSchedule')"><B24Select v-model="form.scheme" :items="choices.payments" class="w-full" /></B24FormField>
+              <B24FormField :label="t('contracts.method')"><B24Select v-model="form.method" :items="choices.methods" class="w-full" /></B24FormField>
+            </div>
+            <div class="mt-4 grid grid-cols-3 gap-3">
+              <div v-for="(amount, index) in totals" :key="index" class="rounded-lg bg-gray-50 p-3">
+                <p class="text-sm">{{ t(`contracts.stage${index}`) }}</p><p class="font-semibold">{{ amount }} ₽</p>
+              </div>
+            </div>
+          </B24Card>
+          <B24Card v-if="product === 'window'">
+            <template #header><h2 class="text-lg font-semibold">{{ t('contracts.baseScheme') }}</h2></template>
+            <B24FormField :label="t('contracts.baseScheme')" :help="t('contracts.schemeHelp')" required>
+              <B24Select v-model="selectedScheme" :items="schemeItems" :placeholder="t('contracts.choose')" class="w-full" />
+            </B24FormField>
+            <div class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3">
+              <B24Card v-for="item in card?.schemes" :key="item.id">
+                <img v-if="item.preview" :src="item.preview" :alt="item.name" class="h-28 w-full object-contain">
+                <p class="my-2 text-xs">{{ item.name }}</p>
+                <B24Button :label="t('contracts.selectScheme')" color="air-secondary" @click="selectedScheme = item.id" />
+              </B24Card>
+            </div>
+          </B24Card>
+          <B24Card>
+            <template #header><h2 class="text-lg font-semibold">{{ t('contracts.attachments') }}</h2></template>
+            <p class="mb-4 text-sm">{{ t('contracts.attachmentHelp') }}</p>
+            <B24Alert v-if="!attachments.some(item => item.included && item.role === 'executive')" :title="t('contracts.executiveMissing')" color="air-secondary" class="mb-4" />
+            <B24FormField v-if="props.mode === 'local'" :label="t('contracts.uploadExecutive')" :help="t('contracts.uploadHelp')" class="mb-4">
+              <B24Input type="file" accept="image/jpeg,image/png" :disabled="busy" @change="uploadExecutive" />
+            </B24FormField>
+            <div class="grid gap-3 md:grid-cols-2">
+              <div v-for="(item, index) in attachments" :key="item.id" class="rounded-lg border border-gray-200 p-3">
+                <img v-if="item.preview" :src="item.preview" :alt="item.name" class="h-40 w-full object-contain">
+                <p v-if="item.previewUnavailable" class="text-sm text-red-700">{{ t('contracts.previewUnavailable') }}</p>
+                <p class="my-2 break-all text-sm">{{ index + 1 }}. {{ item.name }}</p>
+                <div class="flex flex-wrap items-center gap-2">
+                  <B24Checkbox v-model="item.included" :label="t('contracts.include')" :disabled="item.role === 'scheme'" @update:model-value="changeIncluded" />
+                  <B24Button :label="t('contracts.up')" :disabled="index === 0" color="air-secondary" size="xs" @click="move(index, -1)" />
+                  <B24Button :label="t('contracts.down')" :disabled="index === attachments.length - 1" color="air-secondary" size="xs" @click="move(index, 1)" />
+                </div>
+              </div>
+            </div>
+            <B24Checkbox v-model="confirmed" :label="t('contracts.orderApproved')" class="mt-5" />
+          </B24Card>
+          <B24Alert :title="t('contracts.retained')" :description="t('contracts.reviewNote')" color="air-secondary" />
+          <div class="flex flex-wrap items-center gap-4">
+            <B24Button :label="t('contracts.generate')" :disabled="!canGenerate" :loading="busy" @click="generate" />
+            <B24Button v-if="download" :to="download" download="Договор.zip" :label="t('contracts.download')" color="air-primary-success" />
+            <p v-else class="text-sm">{{ t('contracts.requiredNote') }}</p>
+          </div>
+        </template>
+      </div>
+    </template>
+  </B24DashboardPanel>
+</template>

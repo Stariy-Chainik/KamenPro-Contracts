@@ -92,6 +92,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/local-contracts/card':
             card = dict(self.server.config['fields'])
             card['scheme'] = payment_from_fields(card)
+            card['passport_pending'] = True
+            card['material_code'] = 'acrylic'
+            card['templates'] = [{'id': 'preliminary-acrylic', 'label': 'Предварительный договор · акрил', 'material': 'acrylic', 'recommended': True, 'max_days': 19}]
             card['attachments'] = [{'id': key, 'name': value.name, 'role': 'scheme' if key in self.server.scheme_ids else 'executive' if key in self.server.executive_ids else 'attachment'} for key, value in self.server.assets.items() if key not in self.server.library]
             card['schemes'] = [{'id': key, 'name': value.name, 'role': 'scheme'} for key, value in self.server.library.items() if 'Акрил' in value.name]
             self.send(200, card)
@@ -157,7 +160,7 @@ class Handler(BaseHTTPRequestHandler):
             variant = data.get('variant')
             if variant not in ('1', '2'):
                 raise ValueError('Выберите вариант оформления')
-            result = build_archive(self.server.private / f'variant-{variant}.docx', data, [self.server.assets[key] for key in ids])
+            result = build_archive(self.server.private / f'variant-{variant}.docx', data, [self.server.assets[key] for key in ids], passport_pending=True)
             self.send(200, result, 'application/zip')
         except (ValueError, KeyError, TypeError):
             self.send(400, {'error': 'Проверьте обязательные поля, даты, оплату и выбранные приложения'})

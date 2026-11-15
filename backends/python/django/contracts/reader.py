@@ -1,0 +1,221 @@
+"""Explicit read-only REST allowlist. Never use the installing admin's account."""
+
+import hashlib
+import json
+import re
+
+from django.conf import settings
+from django.core.cache import cache
+
+from .catalog import ContractError
+from .engine import payment_from_fields
+
+READ_METHODS = frozenset({"crm.item.get", "crm.item.fields", "crm.status.list", "crm.contact.get"})
+LABELS = {
+    "number": ("Номер договора",),
+    "amount": ("Стоимость договора",),
+    "customer": ("Клиент по договору",),
+    "address": ("Адрес замера",),
+    "min_days": ("Количество дней на изготовление по договору (минимальное)",),
+    "payment_terms": ("Условия оплаты по договору",),
+    "prepayment_amount": ("Сумма предоплаты",),
+    "method": ("Вид оплаты договора",),
+    "material": ("Тип материала в договоре",),
+    "specifications": ("ТЗ спецификация",),
+    "executive": ("ТЗ исполнительный чертеж", "ТЗ исполнительный чертёж"),
+    "extras": ("Список доп. работ при наличии (скриншот)",),
+    "other_files": ("Файлы к договору (фото камня и т.д.)",),
+}
+
+
+def normalize(value):
+    return re.sub(r"\s+", " ", str(value).casefold().replace("ё", "е")).strip()
+
+
+def material_code(label):
+    text = normalize(label)
+    if "акрил" in text:
+        return "acrylic"
+    if "кварц" in text:
+        return "quartz"
+    if "натурал" in text:
+        return "natural"
+    return ""
+
+
+def method_code(label):
+    text = normalize(label)
+    if "эквайринг" in text or "онлайн" in text:
+        return "online"
+    if "налич" in text and "безнал" not in text:
+        return "cash"
+    if "безнал" in text or "счет" in text:
+        return "bank"
+    return ""
+
+
+def enum_value(field, value):
+    if value in (None, "", False):
+        return ""
+    options = field.get("items", field.get("list", [])) or []
+    if isinstance(options, dict):
+        return str(options.get(str(value), ""))
+    for item in options:
+        if str(item.get("ID", item.get("id"))) == str(value):
+            return str(item.get("VALUE", item.get("value", "")))
+    # Never guess an unresolved enumeration ID from a title or comment.
+    if field.get("type") in ("enumeration", "list"):
+        return ""
+    return str(value)
+
+
+class CardReader:
+    def __init__(self, account):
+        self.account = account
+        self.entity_type = settings.CONTRACTS_ENTITY_TYPE_ID
+        self.warnings = []
+
+    def call(self, method, params):
+        if method not in READ_METHODS:
+            raise ContractError("Метод записи запрещён", 403)
+        try:
+            result = self.account.call_method(method, params)
+            if result.get("error"):
+                raise ValueError()
+            return result["result"]
+        except Exception as exc:
+            # No SDK payload, URL or CRM data in responses/logs.
+            raise ContractError(
+                "Битрикс не вернул данные. Проверьте доступ к карточке.", 403
+            ) from exc
+
+    def schema(self):
+        key = f"contracts:fields:{self.account.member_id}:{self.account.b24_user_id}:{self.entity_type}"
+        fields = cache.get(key)
+        if fields is None:
+            fields = self.call(
+                "crm.item.fields", {"entityTypeId": self.entity_type, "useOriginalUfNames": "Y"}
+            )["fields"]
+            cache.set(key, fields, 300)  # Only field definitions; no card/customer data.
+        return fields
+
+    def resolve(self, fields):
+        configured = settings.CONTRACTS_FIELD_MAP
+        mapping = {}
+        for semantic, labels in LABELS.items():
+            if semantic in configured:
+                code = configured[semantic]
+                if code not in fields:
+                    raise ContractError(f"Проверьте сопоставление поля: {semantic}", 503)
+                mapping[semantic] = code
+                continue
+            matches = [
+                code
+                for code, field in fields.items()
+                if normalize(field.get("title", "")) in {normalize(label) for label in labels}
+            ]
+            if len(matches) == 1:
+                mapping[semantic] = matches[0]
+            elif matches:
+                self.warnings.append(semantic)  # Ambiguity must be configured, never choose first.
+        return mapping
+
+    def raw_item(self, identifier):
+        return self.call(
+            "crm.item.get",
+            {"entityTypeId": self.entity_type, "id": identifier, "useOriginalUfNames": "Y"},
+        )["item"]
+
+    def load(self, identifier):
+        item = self.raw_item(identifier)
+        fields = self.schema()
+        mapping = self.resolve(fields)
+
+        def raw(name):
+            return item.get(mapping.get(name, ""), "")
+
+        def text(name):
+            return enum_value(fields.get(mapping.get(name), {}), raw(name))
+
+        contact_value = raw("customer")
+        # Linked CRM fields can return a number, [number], or a C_123 reference.
+        if isinstance(contact_value, list):
+            contact_value = contact_value[0] if len(contact_value) == 1 else ""
+        contact_id = re.fullmatch(r"(?:C_)?([1-9]\d*)", str(contact_value))
+        contact = self.call("crm.contact.get", {"id": int(contact_id[1])}) if contact_id else {}
+
+        def first_contact_value(key):
+            values = contact.get(key) or []
+            return str(values[0].get("VALUE", "")) if values else ""
+
+        try:
+            category = int(item.get("categoryId", 0))
+            stages = self.call(
+                "crm.status.list",
+                {"filter": {"ENTITY_ID": f"DYNAMIC_{self.entity_type}_STAGE_{category}"}},
+            )
+            stage_name = next(
+                (stage["NAME"] for stage in stages if stage["STATUS_ID"] == item.get("stageId")), ""
+            )
+        except (ValueError, TypeError, KeyError):
+            raise ContractError("Не удалось определить стадию карточки")
+        card = {
+            "source_id": identifier,
+            "number": text("number"),
+            "date": "",
+            "customer": " ".join(
+                str(contact.get(key, "") or "") for key in ("LAST_NAME", "NAME", "SECOND_NAME")
+            ).strip(),
+            "phone": first_contact_value("PHONE"),
+            "email": first_contact_value("EMAIL"),
+            "address": text("address"),
+            "amount": text("amount"),
+            "min_days": text("min_days") or "",
+            "max_days": "",
+            "payment_terms": text("payment_terms"),
+            "prepayment_amount": text("prepayment_amount"),
+            "method": method_code(text("method")),
+            "material": text("material"),
+            "material_code": material_code(text("material")),
+            "stage": stage_name,
+            "eligible": normalize(stage_name) == normalize(settings.CONTRACTS_STAGE_NAME),
+            "passport_pending": True,
+            "field_warnings": sorted(self.warnings),
+        }
+        # Money fields may return "71500.00|RUB"; the amount is not the paid advance.
+        card["amount"] = card["amount"].split("|")[0]
+        card["scheme"] = payment_from_fields(card)
+        assets = {}
+        for semantic in ("specifications", "executive", "extras", "other_files"):
+            code = mapping.get(semantic)
+            if not code or fields[code].get("type") != "file":
+                continue
+            values = raw(semantic)
+            if not isinstance(values, list):
+                values = [values] if values else []
+            for value in values:
+                if (
+                    not isinstance(value, dict)
+                    or not value.get("id")
+                    or not value.get("urlMachine")
+                ):
+                    raise ContractError("Файловое поле не вернуло ссылку для приложения")
+                key = f"{code}:{value['id']}"
+                assets[key] = {
+                    "id": key,
+                    "name": str(value.get("name") or f"{fields[code]['title']} · {value['id']}"),
+                    "role": "executive" if semantic == "executive" else "attachment",
+                    "url": value["urlMachine"],
+                }
+        card["attachments"] = [
+            {k: v for k, v in asset.items() if k != "url"} for asset in assets.values()
+        ]
+        revision_data = {
+            **card,
+            "contact_id": str(contact_value),
+            "updated": item.get("updatedTime", ""),
+        }
+        card["revision"] = hashlib.sha256(
+            json.dumps(revision_data, ensure_ascii=False, sort_keys=True).encode()
+        ).hexdigest()
+        return card, assets

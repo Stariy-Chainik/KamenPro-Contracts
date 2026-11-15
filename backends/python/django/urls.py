@@ -6,4 +6,5 @@ urlpatterns = [
     path('', include('bitrix_events.urls')),
     path('', include('main.urls')),
     path('', include('reminders.urls')),
+    path('', include('contracts.urls')),
 ]

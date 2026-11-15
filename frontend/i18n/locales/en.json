@@ -425,7 +425,7 @@
     "choose": "Choose",
     "template": "Contract template",
     "preliminaryAcrylic": "Preliminary contract · acrylic",
-    "recommendation": "Recommended material: {material}. This first version supports the preliminary acrylic contract.",
+    "recommendation": "Card material: {material}. Recommended templates are marked; the manager approves the final choice.",
     "templateApproved": "I approve the selected template",
     "data": "Contract and customer details",
     "minDays": "Minimum working days",
@@ -457,7 +457,7 @@
     "download": "Download Word and PDF",
     "requiredNote": "Complete all required fields and approve the template and attachments.",
     "failed": "Could not generate the contract. Check dates, deadlines and required fields.",
-    "loadFailed": "Could not load the local card. Start the local worker.",
+    "loadFailed": "Could not read the card or its attachments. Check the ID, permissions and module configuration.",
     "executiveMissing": "The final drawing is absent. The contract will be generated without it.",
     "uploadExecutive": "Attach a final drawing for the local trial",
     "uploadHelp": "JPG or PNG, up to 10 MB. Draft drawings are excluded.",
@@ -474,6 +474,15 @@
       "issued_by": "Issuing authority",
       "issued_date": "Passport issue date",
       "registration": "Registered address"
-    }
+    },
+    "recommended": "recommended",
+    "readOnlyTitle": "Contracts · read-only Bitrix access",
+    "readOnlyDescription": "Card data and attachments are read from CRM. Generated Word and PDF are downloaded to your computer.",
+    "cardId": "Sales department card ID",
+    "loadCard": "Read card",
+    "wrongStage": "Current stage: {stage}. Generation is available at Contract + advance payment.",
+    "fieldWarnings": "Some card fields are ambiguous. Review the values or configure field mapping.",
+    "passportPending": "The passport workflow is pending approval. Trial documents retain blank lines.",
+    "previewUnavailable": "Preview unavailable. Exclude the file or check its format and permissions."
   }
 }

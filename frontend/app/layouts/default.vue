@@ -23,6 +23,9 @@ const isTelemetryEnabled = computed(() => String(config.public.telemetryEnabled)
 const links = computed<NavigationMenuItem[][]>(() => [
   [
     { label: t('layout.nav.home'), icon: HomeIcon, to: '/', exact: true, onSelect: close },
+    ...(String(config.public.contractsEnabled) === '1'
+      ? [{ label: t('contracts.title'), icon: InfoCircleIcon, to: '/contracts', onSelect: close }]
+      : []),
     ...(isTelemetryEnabled.value
       ? [{ label: t('page.index.action.telemetry_test'), icon: PulseIcon, to: '/telemetry-test', onSelect: close }]
       : [])

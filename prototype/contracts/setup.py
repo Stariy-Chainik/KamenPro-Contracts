@@ -7,6 +7,17 @@ import shutil
 from .engine import prepare_template
 
 
+def write_catalog(root):
+    paths = sorted((root / 'schemes').glob('*.jpg'))
+    catalog = {'templates': [{'id': 'preliminary-acrylic', 'label': 'Предварительный договор · акрил',
+                             'material': 'acrylic', 'max_days': 19,
+                             'variants': {'1': 'variant-1.docx', '2': 'variant-2.docx'}}],
+               'schemes': [{'id': f'scheme-{index}', 'label': path.name,
+                            'file': str(path.relative_to(root)),
+                            'material': 'acrylic' if 'Акрил' in path.name else 'quartz'} for index, path in enumerate(paths)]}
+    (root / 'catalog.json').write_text(json.dumps(catalog, ensure_ascii=False, indent=2))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--templates', type=Path, required=True)
@@ -36,6 +47,7 @@ def main():
                 raise ValueError('В прототипе поддерживаются локальные JPG и PNG')
             shutil.copyfile(args.assets / name, args.private_dir / 'assets' / name)
         shutil.copyfile(args.card, args.private_dir / 'card.json')
+        write_catalog(args.private_dir)
         (args.private_dir / 'templates.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
     except Exception:
         shutil.rmtree(args.private_dir)

@@ -38,7 +38,8 @@ export default defineNuxtConfig({
       appUrl: '',
       apiUrl: '',
       telemetryEnabled: '',
-      contractPrototype: ''
+      contractPrototype: '',
+      contractsEnabled: ''
     }
   },
 

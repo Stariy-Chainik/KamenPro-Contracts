@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 from pathlib import Path
@@ -44,6 +45,7 @@ INSTALLED_APPS = [
     "bitrix_events",
     "main",
     "reminders",
+    "contracts",
 ]
 
 
@@ -112,3 +114,11 @@ logger.set_level(LOG_LEVEL)
 # Configure Bitrix24 SDK logging with application logger and level.
 # batches over many contacts can take longer than the SDK default
 B24Config().configure(logger=logger, log_level=LOG_LEVEL, default_connect_timeout=10, default_read_timeout=60)
+
+# Contracts are opt-in; this module contains only reads and local downloads.
+CONTRACTS_ENABLED = os.getenv("CONTRACTS_ENABLED", "0") == "1"
+CONTRACTS_PORTAL_DOMAIN = os.getenv("CONTRACTS_PORTAL_DOMAIN", "")
+CONTRACTS_DATA_DIR = os.getenv("CONTRACTS_DATA_DIR", str(BASE_DIR / "contract-data"))
+CONTRACTS_ENTITY_TYPE_ID = 1038
+CONTRACTS_STAGE_NAME = "Договор + предоплата"
+CONTRACTS_FIELD_MAP = json.loads(os.getenv("CONTRACTS_FIELD_MAP", "{}"))

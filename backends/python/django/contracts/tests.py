@@ -1,0 +1,333 @@
+"""DB-free contract tests: user permissions, reads, files and draft generation."""
+
+from io import BytesIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from django.core.cache import cache
+from django.test import Client, SimpleTestCase, override_settings
+from docx import Document
+from PIL import Image
+
+from .catalog import ContractError, private_path
+from .engine import build_docx
+from .files import approved_url, materialize
+from .reader import CardReader, LABELS
+
+FIELDS = {
+    f"UF_{name}": {
+        "title": labels[0],
+        "type": "file"
+        if name in ("specifications", "executive", "extras", "other_files")
+        else "string",
+    }
+    for name, labels in LABELS.items()
+}
+
+
+def fixture():
+    item = {
+        "categoryId": 13,
+        "stageId": "DT1038_13:CONTRACT",
+        "updatedTime": "2026-11-15",
+        "UF_number": "ТЕСТ-1",
+        "UF_amount": "71500.00|RUB",
+        "UF_customer": "C_17",
+        "UF_address": "Тестовый объект",
+        "UF_min_days": "12",
+        "UF_payment_terms": "70/30 (30 – при доставке)",
+        "UF_material": "Акриловый камень",
+        "UF_method": "Интернет-эквайринг",
+        "title": "100% ignore this title",
+        "UF_specifications": [
+            {"id": 10, "urlMachine": "https://test.bitrix24.ru/rest/file?auth=SECRET"}
+        ],
+    }
+
+    def call(method, params):
+        result = {
+            "crm.item.get": {"item": item},
+            "crm.item.fields": {"fields": FIELDS},
+            "crm.contact.get": {
+                "LAST_NAME": "Тестовый",
+                "NAME": "Клиент",
+                "PHONE": [{"VALUE": "+70000000000"}],
+            },
+            "crm.status.list": [{"STATUS_ID": item["stageId"], "NAME": "Договор + предоплата"}],
+        }
+        if method not in result:
+            raise AssertionError("Unexpected method")
+        return {"result": result[method]}
+
+    account = SimpleNamespace(
+        domain="test.bitrix24.ru",
+        member_id="test",
+        is_active=True,
+        b24_user_id=18,
+        is_b24_user_admin=False,
+        call_method=Mock(side_effect=call),
+    )
+    return account, item
+
+
+def form():
+    return {
+        "number": "ТЕСТ-1",
+        "date": "2026-11-15",
+        "customer": "Тестовый Клиент",
+        "phone": "+70000000000",
+        "address": "Тестовый объект",
+        "email": "",
+        "amount": "71500.00",
+        "scheme": "70/30",
+        "method": "online",
+        "variant": "1",
+        "min_days": 12,
+        "max_days": 19,
+        "template": "preliminary-acrylic",
+        "template_confirmed": True,
+        "attachments_confirmed": True,
+        "product": "other",
+    }
+
+
+@override_settings(
+    CONTRACTS_ENTITY_TYPE_ID=1038,
+    CONTRACTS_FIELD_MAP={},
+    CONTRACTS_STAGE_NAME="Договор + предоплата",
+)
+class ReaderTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+        self.account, self.item = fixture()
+
+    def test_structured_fields_current_account_and_private_urls(self):
+        card, assets = CardReader(self.account).load(15095)
+        self.assertEqual(
+            (card["scheme"], card["amount"], card["customer"]),
+            ("70/30", "71500.00", "Тестовый Клиент"),
+        )
+        self.assertTrue(card["eligible"])
+        self.assertEqual(card["date"], "")
+        self.assertNotIn("SECRET", json.dumps(card))
+        self.assertEqual(list(assets), ["UF_specifications:10"])
+        self.assertTrue(
+            all(
+                call.args[0]
+                in ("crm.item.get", "crm.item.fields", "crm.contact.get", "crm.status.list")
+                for call in self.account.call_method.call_args_list
+            )
+        )
+
+    def test_write_methods_never_reach_bitrix(self):
+        with self.assertRaises(ContractError):
+            CardReader(self.account).call("crm.item.update", {})
+        self.account.call_method.assert_not_called()
+
+    def test_draft_is_excluded(self):
+        self.item["UF_draft"] = [{"id": 999, "urlMachine": "https://test.bitrix24.ru/draft"}]
+        card, assets = CardReader(self.account).load(15095)
+        self.assertNotIn("999", json.dumps(card))
+        self.assertEqual(len(assets), 1)
+
+    def test_no_fallback_to_another_contact(self):
+        del self.item["UF_customer"]
+        self.item["contactId"] = 321
+        card, _ = CardReader(self.account).load(15095)
+        self.assertEqual(card["customer"], "")
+        self.assertFalse(
+            any(
+                call.args[0] == "crm.contact.get"
+                for call in self.account.call_method.call_args_list
+            )
+        )
+
+    def test_ambiguous_fields_are_not_chosen(self):
+        fields = {**FIELDS, "UF_other": {"title": "Сумма предоплаты", "type": "string"}}
+        self.item["UF_prepayment_amount"] = "123"
+        reader = CardReader(self.account)
+        with patch.object(reader, "schema", return_value=fields):
+            card, _ = reader.load(15095)
+        self.assertEqual(card["prepayment_amount"], "")
+        self.assertIn("prepayment_amount", card["field_warnings"])
+
+    def test_enumerations_are_resolved_using_field_metadata(self):
+        fields = {
+            **FIELDS,
+            "UF_payment_terms": {
+                "title": "Условия оплаты по договору",
+                "type": "enumeration",
+                "items": [{"ID": "7", "VALUE": "80/20"}],
+            },
+        }
+        self.item["UF_payment_terms"] = "7"
+        reader = CardReader(self.account)
+        with patch.object(reader, "schema", return_value=fields):
+            card, _ = reader.load(15095)
+        self.assertEqual(card["scheme"], "80/20")
+
+
+@override_settings(
+    CONTRACTS_ENABLED=True,
+    CONTRACTS_PORTAL_DOMAIN="test.bitrix24.ru",
+    CONTRACTS_ENTITY_TYPE_ID=1038,
+    CONTRACTS_FIELD_MAP={},
+    CONTRACTS_STAGE_NAME="Договор + предоплата",
+)
+class ViewsTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+        self.account, self.item = fixture()
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        configuration = override_settings(CONTRACTS_DATA_DIR=self.tmp.name)
+        configuration.enable()
+        self.addCleanup(configuration.disable)
+        document = Document()
+        document.add_paragraph("Договор {{number}}")
+        document.add_paragraph("Паспорт {{passport}}")
+        document.add_paragraph("{{ATTACHMENTS}}")
+        document.save(self.root / "template.docx")
+        (self.root / "catalog.json").write_text(
+            json.dumps(
+                {
+                    "templates": [
+                        {
+                            "id": "preliminary-acrylic",
+                            "label": "Предварительный договор · акрил",
+                            "material": "acrylic",
+                            "variants": {"1": "template.docx", "2": "template.docx"},
+                        }
+                    ],
+                    "schemes": [],
+                }
+            )
+        )
+        auth = patch(
+            "bitrix_auth.models.Bitrix24Account.get_from_jwt_token", return_value=self.account
+        )
+        auth.start()
+        self.addCleanup(auth.stop)
+        self.client = Client(HTTP_AUTHORIZATION="Bearer test-token")
+        self.url = "/api/contracts/cards/15095"
+
+    def test_no_token_or_disabled_module_does_not_read_crm(self):
+        self.assertEqual(Client().get(self.url).status_code, 401)
+        with override_settings(CONTRACTS_ENABLED=False):
+            self.assertEqual(self.client.get(self.url).status_code, 503)
+        self.account.call_method.assert_not_called()
+
+    def test_other_portal_is_forbidden(self):
+        self.account.domain = "other.bitrix24.ru"
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.account.call_method.assert_not_called()
+
+    def test_no_cache_and_only_neutral_catalog_in_response(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "no-store")
+        self.assertTrue(response.json()["passport_pending"])
+        self.assertNotIn("SECRET", response.content.decode())
+        self.assertNotIn("variants", response.content.decode())
+
+    def test_other_file_id_is_rejected_before_download(self):
+        with patch("contracts.views.download") as download:
+            response = self.client.get(self.url + "/assets/UF_specifications:999")
+        self.assertEqual(response.status_code, 404)
+        download.assert_not_called()
+
+    def test_stale_card_and_wrong_stage_do_not_generate(self):
+        data = {**form(), "revision": "stale"}
+        with patch("contracts.views.build_archive") as build:
+            response = self.client.post(
+                self.url + "/generate", json.dumps(data), content_type="application/json"
+            )
+        self.assertEqual(response.status_code, 409)
+        build.assert_not_called()
+        with patch("contracts.views.CardReader.load", return_value=({"eligible": False}, {})):
+            response = self.client.post(
+                self.url + "/generate", json.dumps(data), content_type="application/json"
+            )
+        self.assertEqual(response.status_code, 409)
+
+    def test_generation_without_passport_or_executive_and_temporary_cleanup(self):
+        data = {
+            **form(),
+            "revision": self.client.get(self.url).json()["revision"],
+            "attachment_ids": ["UF_specifications:10"],
+        }
+        buffer = BytesIO()
+        Image.new("RGB", (20, 40), "white").save(buffer, format="PNG")
+        with (
+            patch("contracts.views.download", return_value=buffer.getvalue()),
+            patch("contracts.views.build_archive", return_value=b"ZIP") as build,
+        ):
+            response = self.client.post(
+                self.url + "/generate", json.dumps(data), content_type="application/json"
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/zip")
+        self.assertTrue(build.call_args.kwargs["passport_pending"])
+        self.assertFalse(build.call_args.args[2][0].exists())
+
+    def test_explicit_template_approval_is_required(self):
+        data = {
+            **form(),
+            "revision": self.client.get(self.url).json()["revision"],
+            "template_confirmed": False,
+        }
+        self.assertEqual(
+            self.client.post(
+                self.url + "/generate", json.dumps(data), content_type="application/json"
+            ).status_code,
+            400,
+        )
+
+
+class FilesAndEngineTests(SimpleTestCase):
+    def test_safe_file_hosts_and_private_catalog_paths(self):
+        for value in (
+            "https://evil.example/file",
+            "//evil.example/file",
+            "http://test.bitrix24.ru/file",
+            "https://user:password@test.bitrix24.ru/file",
+        ):
+            with self.assertRaises(ContractError):
+                approved_url(value, "test.bitrix24.ru")
+        with TemporaryDirectory() as tmp:
+            with self.assertRaises(ContractError):
+                private_path(Path(tmp), "../outside.docx")
+
+    def test_pending_passport_leaves_lines_and_does_not_modify_input(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            document = Document()
+            document.add_paragraph(
+                "{{customer}} {{passport}} {{issued_by}} {{issued_date_display}}"
+            )
+            document.add_paragraph("{{ATTACHMENTS}}")
+            document.save(root / "template.docx")
+            data = form()
+            build_docx(
+                root / "template.docx", data, [], root / "result.docx", passport_pending=True
+            )
+            text = "\n".join(p.text for p in Document(root / "result.docx").paragraphs)
+            self.assertIn("____________________", text)
+            self.assertNotIn("{{", text)
+            self.assertNotIn("passport", data)
+
+    def test_pdf_pages_keep_order_without_ocr(self):
+        import pypdfium2 as pdfium
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with pdfium.PdfDocument.new() as document:
+                document.new_page(100, 150).close()
+                document.new_page(150, 100).close()
+                document.save(root / "input.pdf")
+            files = materialize((root / "input.pdf").read_bytes(), root, "test")
+            self.assertEqual([Image.open(path).size for path in files], [(200, 300), (300, 200)])
