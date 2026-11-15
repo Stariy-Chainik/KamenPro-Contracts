@@ -37,7 +37,8 @@ export default defineNuxtConfig({
     public: {
       appUrl: '',
       apiUrl: '',
-      telemetryEnabled: ''
+      telemetryEnabled: '',
+      contractPrototype: ''
     }
   },
 
@@ -66,6 +67,9 @@ export default defineNuxtConfig({
     server: {
       allowedHosts: devAllowedHosts(),
       proxy: {
+        ...(process.env.NUXT_PUBLIC_CONTRACT_PROTOTYPE === '1' ? {
+          '/local-contracts': { target: 'http://127.0.0.1:8765', changeOrigin: true }
+        } : {}),
         '/api': { target: process.env.SERVER_HOST || 'http://api:8000', changeOrigin: true }
       }
     }
@@ -73,6 +77,9 @@ export default defineNuxtConfig({
 
   nitro: {
     devProxy: {
+      ...(process.env.NUXT_PUBLIC_CONTRACT_PROTOTYPE === '1' ? {
+        '/local-contracts': { target: 'http://127.0.0.1:8765', changeOrigin: true }
+      } : {}),
       '/api': { target: process.env.SERVER_HOST || 'http://api:8000', changeOrigin: true }
     },
   },

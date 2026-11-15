@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+- feat(contracts): локальная форма договоров с подтверждением шаблона, оплатой из полей, ручной датой, библиотекой стяжек для подоконников и сборкой Word/PDF без записи в Битрикс.
+
 - chore(project): создан отдельный KamenPro Contracts на основе KamenPro; добавлены описание назначения, правила синхронизации и исключения клиентских документов.
 
 - feat(frontend): the undelivered list has a column of its own for the cause

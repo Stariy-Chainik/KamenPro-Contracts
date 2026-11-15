@@ -209,8 +209,28 @@ export const useApiStore = defineStore(
       tokenJWT.value = response.token
     }
 
+    // Separate loopback worker: token remains in memory and never replaces portal JWT.
+    let localContractToken = ''
+    const localContractCall = async <T>(path: string, body?: Record<string, unknown>): Promise<T> => {
+      if (!import.meta.dev || String(config.public.contractPrototype) !== '1'
+        || !['127.0.0.1', 'localhost'].includes(window.location.hostname)) {
+        throw new Error('Local prototype is disabled')
+      }
+      if (!localContractToken) {
+        const session = await $fetch<{ token: string }>('/local-contracts/session', { method: 'POST' })
+        localContractToken = session.token
+      }
+      return await $fetch<T>(`/local-contracts/${path}`, {
+        method: body ? 'POST' : 'GET',
+        headers: { Authorization: `Bearer ${localContractToken}` },
+        ...(body ? { body } : {}),
+        ...(path === 'generate' || path.startsWith('assets/') ? { responseType: 'blob' as const } : {})
+      }) as T
+    }
+
     return {
       tokenJWT,
+      localContractCall,
       isInitTokenJWT,
       checkHealth,
       init,

@@ -37,7 +37,12 @@ export default defineNuxtRouteMiddleware(async (
     from: from.path
   })
 
-  if (isSkipB24(to.path)) {
+  const isLocalPrototype = import.meta.dev && import.meta.client
+    && String(useRuntimeConfig().public.contractPrototype) === '1'
+    && to.path === '/contracts-local'
+    && ['localhost', '127.0.0.1'].includes(window.location.hostname)
+
+  if (isLocalPrototype || isSkipB24(to.path)) {
     isUseB24Frame.value = false
     $logger.debug('skip')
     return Promise.resolve()

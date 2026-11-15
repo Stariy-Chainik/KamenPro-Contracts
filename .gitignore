@@ -38,3 +38,7 @@ backend/php/vendor
 /contracts-templates/
 /contract-samples/
 /generated-contracts/
+
+# Local contract fixture, prepared templates and customer attachments
+/.local-contracts/
+/work/
