@@ -266,7 +266,7 @@ onUnmounted(() => {
               <B24FormField :label="t('contracts.template')" :help="recommendation" required>
                 <B24Select v-model="template" :items="choices.templates" :placeholder="t('contracts.choose')" :b24ui="{ root: 'w-full', viewport: 'w-[min(28rem,90vw)]', item: 'h-auto min-h-9 py-2', itemLabel: 'whitespace-normal' }" class="w-full" />
               </B24FormField>
-              <B24Checkbox v-model="templateConfirmed" :label="t('contracts.templateApproved')" class="self-center" />
+              <B24Checkbox v-model="templateConfirmed" variant="list" :label="t('contracts.templateApproved')" class="self-center" />
             </div>
           </B24Card>
           <B24Card>
@@ -334,13 +334,13 @@ onUnmounted(() => {
                 <p v-if="item.previewUnavailable" class="text-sm text-red-700">{{ t('contracts.previewUnavailable') }}</p>
                 <p class="my-2 break-all text-sm">{{ index + 1 }}. {{ item.name }}</p>
                 <div class="flex flex-wrap items-center gap-2">
-                  <B24Checkbox v-model="item.included" :label="t('contracts.include')" :disabled="item.role === 'scheme'" @update:model-value="changeIncluded" />
+                  <B24Checkbox v-model="item.included" variant="list" :label="t('contracts.include')" :disabled="item.role === 'scheme'" @update:model-value="changeIncluded" />
                   <B24Button :label="t('contracts.up')" :disabled="index === 0" color="air-secondary" size="xs" @click="move(index, -1)" />
                   <B24Button :label="t('contracts.down')" :disabled="index === attachments.length - 1" color="air-secondary" size="xs" @click="move(index, 1)" />
                 </div>
               </div>
             </div>
-            <B24Checkbox v-model="confirmed" :label="t('contracts.orderApproved')" class="mt-5" />
+            <B24Checkbox v-model="confirmed" variant="list" :label="t('contracts.orderApproved')" class="mt-5" />
           </B24Card>
           <B24Alert :title="t(isPickup ? 'contracts.retainedPickup' : 'contracts.retained')" :description="t('contracts.reviewNote')" color="air-secondary" />
           <B24Card v-if="issues.length">

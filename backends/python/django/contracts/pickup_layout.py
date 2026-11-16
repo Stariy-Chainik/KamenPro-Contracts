@@ -61,3 +61,6 @@ def normalize_pickup_source(document, profile):
     normalize_source_layout(document, profile)
     section = document.sections[0]
     _table_flow(requisites, section.page_width - section.left_margin - section.right_margin)
+    for paragraph in document.paragraphs:
+        if paragraph.text.strip() == "ВНИМАНИЕ!":
+            paragraph.paragraph_format.keep_with_next = True
