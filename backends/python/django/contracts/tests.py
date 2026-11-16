@@ -16,6 +16,8 @@ from .catalog import ContractError, private_path
 from .engine import build_docx
 from .files import approved_url, materialize
 from .reader import CardReader, LABELS
+from .definitions import definition, public_definition
+from .materials import PROFILE, reference_label
 
 FIELDS = {
     f"UF_{name}": {
@@ -185,6 +187,61 @@ class ReaderTests(SimpleTestCase):
         )
         self.assertEqual(set(card["lookup_warnings"]), {"payment_terms", "material"})
         self.assertNotIn("81", card["payment_terms"])
+
+    def material_card(self, value, *, field_override=None):
+        field = {"title": "Тип материала в договоре", "type": "iblock_element",
+                 "settings": {"IBLOCK_ID": 43}, **(field_override or {})}
+        fields = {key: val for key, val in FIELDS.items() if key != "UF_material"}
+        fields[PROFILE["field"]] = field
+        self.item[PROFILE["field"]] = value
+        reader = CardReader(self.account)
+        with patch.object(reader, "schema", return_value=fields):
+            return reader.load(15095)[0]
+
+    def test_verified_material_ids_select_recommendations_without_extra_api_scope(self):
+        self.account.domain = PROFILE["domain"]
+        for value, label, code in (
+            ("5637", "Акриловый камень", "acrylic"),
+            ("5639", "Кварцевый агломерат", "quartz"),
+            ("11539", "Натуральный камень", "natural"),
+        ):
+            with self.subTest(value=value):
+                card = self.material_card([value])
+                self.assertEqual((card["material"], card["material_code"]), (label, code))
+                self.assertEqual(card["material_status"], "resolved")
+                self.assertNotIn("material", card["lookup_warnings"])
+                templates = [public_definition(definition(name), {"1": "test.docx"}, code)
+                             for name in ("preliminary-acrylic", "preliminary-quartz")]
+                recommended = [t["material"] for t in templates if t["recommended"]]
+                self.assertEqual(recommended, [] if code == "natural" else [code])
+        self.assertEqual({call.args[0] for call in self.account.call_method.call_args_list},
+                         {"crm.item.get", "crm.contact.get", "crm.status.list"})
+
+    def test_unknown_multiple_and_empty_materials_do_not_guess_from_title(self):
+        self.account.domain = PROFILE["domain"]
+        self.item["title"] = "Акриловый камень"
+        for value, status in ((["9999"], "unresolved"), (["5637", "5639"], "multiple"), ([], "empty")):
+            with self.subTest(value=value):
+                card = self.material_card(value)
+                self.assertEqual((card["material"], card["material_code"]), ("", ""))
+                self.assertEqual(card["material_status"], status)
+
+    def test_material_dictionary_is_scoped_to_portal_field_and_iblock(self):
+        field = {"type": "iblock_element", "settings": {"IBLOCK_ID": 43}}
+        good = [PROFILE["domain"], 1038, PROFILE["field"], field, "5637"]
+        for index, wrong in ((0, "other.bitrix24.ru"), (1, 1039), (2, "UF_other"),
+                             (3, {"type": "iblock_element", "settings": {"IBLOCK_ID": 44}}),
+                             (3, {"type": "iblock_element"}), (4, "9999")):
+            args = good.copy()
+            args[index] = wrong
+            with self.subTest(index=index, wrong=wrong):
+                self.assertEqual(reference_label(*args), "")
+        self.assertEqual(self.material_card(["5637"])["material_code"], "")
+
+    def test_material_metadata_takes_priority_over_verified_dictionary(self):
+        self.account.domain = PROFILE["domain"]
+        card = self.material_card(["5637"], field_override={"items": [{"ID": "5637", "VALUE": "Кварцевый агломерат"}]})
+        self.assertEqual(card["material_code"], "quartz")
 
     def test_address_metadata_and_messenger_email_do_not_enter_contract(self):
         self.item["UF_address"] = "Тестовый объект|;|123"

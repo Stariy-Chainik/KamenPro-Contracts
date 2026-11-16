@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 
 from .engine import build_archive, payment_from_fields
 from backends.python.django.contracts.definitions import definition, public_definition
+from backends.python.django.contracts.materials import material_code
 
 
 def encode(value):
@@ -96,7 +97,8 @@ class Handler(BaseHTTPRequestHandler):
             card = dict(self.server.config['fields'])
             card['scheme'] = payment_from_fields(card)
             card['passport_pending'] = True
-            card.setdefault('material_code', 'acrylic' if 'акрил' in card.get('material', '').lower() else '')
+            card['material_code'] = material_code(card.get('material', ''))
+            card.setdefault('material_status', 'resolved' if card.get('material') else 'unresolved' if 'material' in card.get('lookup_warnings', []) else 'empty')
             card['templates'] = [public_definition(definition(entry['id']), entry['variants'], card['material_code']) for entry in self.server.catalog['templates'] if entry['variants']]
             card['attachments'] = [{'id': key, 'name': value.name, 'role': 'scheme' if key in self.server.scheme_ids else 'executive' if key in self.server.executive_ids else 'attachment'} for key, value in self.server.assets.items() if key not in self.server.library]
             card['schemes'] = [{'id': key, 'name': value.name, 'role': 'scheme', 'material': 'acrylic' if 'Акрил' in value.name else 'quartz'} for key, value in self.server.library.items()]

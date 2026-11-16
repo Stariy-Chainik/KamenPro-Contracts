@@ -120,6 +120,17 @@ class HarnessTests(unittest.TestCase):
                 self.assertEqual(response.read(), b'ZIP')
             self.assertEqual(build.call_args.args[2], [self.server.assets['0']])
 
+    def test_material_recommendations_follow_snapshot_not_stale_code(self):
+        self.server.catalog['templates'].append({'id': 'preliminary-quartz', 'variants': {'1': 'test.docx'}})
+        for label, code in (('Акриловый камень', 'acrylic'), ('Кварцевый агломерат', 'quartz'), ('Натуральный камень', 'natural'), ('', '')):
+            with self.subTest(material=label):
+                self.server.config['fields'] = {'material': label, 'material_code': 'acrylic'}
+                request = Request(self.base + '/local-contracts/card', headers={'Authorization': 'Bearer ' + self.server.token()})
+                with urlopen(request) as response:
+                    card = json.load(response)
+                self.assertEqual(card['material_code'], code)
+                self.assertEqual([t['material'] for t in card['templates'] if t['recommended']], [code] if code in ('acrylic', 'quartz') else [])
+
     def test_unknown_template_and_mismatched_scheme_fail_before_build(self):
         self.server.assets['0'] = Path(self.tmp.name) / 'some.png'
         self.server.library['scheme-quartz'] = Path(self.tmp.name) / 'Стяжка Кварц.jpg'

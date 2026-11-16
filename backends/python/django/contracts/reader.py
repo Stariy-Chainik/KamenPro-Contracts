@@ -9,6 +9,7 @@ from django.core.cache import cache
 
 from .catalog import ContractError
 from .engine import payment_from_fields
+from .materials import material_code, reference_label
 
 READ_METHODS = frozenset({"crm.item.get", "crm.item.fields", "crm.status.list", "crm.contact.get"})
 LABELS = {
@@ -30,17 +31,6 @@ LABELS = {
 
 def normalize(value):
     return re.sub(r"\s+", " ", str(value).casefold().replace("ё", "е")).strip()
-
-
-def material_code(label):
-    text = normalize(label)
-    if "акрил" in text:
-        return "acrylic"
-    if "кварц" in text:
-        return "quartz"
-    if "натурал" in text:
-        return "natural"
-    return ""
 
 
 def method_code(label):
@@ -145,6 +135,10 @@ class CardReader:
                 # Multiple references cannot be treated as a single material/payment choice.
                 value = value[0] if len(value) == 1 else ""
             label = enum_value(field, value)
+            if name == "material" and not label:
+                label = reference_label(
+                    self.account.domain, self.entity_type, mapping.get(name), field, value
+                )
             if raw(name) and not label and name not in lookup_warnings:
                 lookup_warnings.append(name)
             return label
@@ -178,6 +172,13 @@ class CardReader:
             )
         except (ValueError, TypeError, KeyError):
             raise ContractError("Не удалось определить стадию карточки")
+        material = text("material")
+        material_status = (
+            "multiple" if isinstance(raw("material"), list) and len(raw("material")) > 1
+            else "resolved" if material
+            else "unresolved" if raw("material") or "material" in self.warnings
+            else "empty"
+        )
         card = {
             "source_id": identifier,
             "number": text("number"),
@@ -194,8 +195,9 @@ class CardReader:
             "payment_terms": text("payment_terms"),
             "prepayment_amount": text("prepayment_amount"),
             "method": method_code(text("method")),
-            "material": text("material"),
-            "material_code": material_code(text("material")),
+            "material": material,
+            "material_code": material_code(material),
+            "material_status": material_status,
             "stage": stage_name,
             "eligible": normalize(stage_name) == normalize(settings.CONTRACTS_STAGE_NAME),
             "passport_pending": True,

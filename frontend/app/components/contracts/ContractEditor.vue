@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Attachment, ContractCard, ContractForm } from '~/utils/contracts'
-import { balanceLabelKey, companyFields, contractErrorKey, contractIssues, paymentAmounts, reconcileAttachments } from '~/utils/contracts'
+import { balanceLabelKey, companyFields, contractErrorKey, contractIssues, paymentAmounts, recommendedTemplates, reconcileAttachments } from '~/utils/contracts'
 
 const props = defineProps<{ mode: 'local' | 'portal', itemId?: number }>()
 const lookupId = ref(props.itemId ? String(props.itemId) : '')
@@ -31,6 +31,13 @@ const form = reactive<ContractForm>({
 const allFields = ['number', 'date', 'customer', 'phone', 'email', 'address', 'amount', 'passport', 'issued_by', 'issued_date', 'registration'] as const
 const uploadedFiles = ref<Attachment[]>([])
 const chosenTemplate = computed(() => card.value?.templates?.find(item => item.id === template.value))
+const orderedTemplates = computed(() => recommendedTemplates(card.value?.templates ?? [], card.value?.material_code))
+const materialLabel = computed(() => card.value?.material || t(
+  card.value?.material_status === 'multiple' ? 'contracts.materialMultiple'
+    : card.value?.material_status === 'unresolved' || card.value?.lookup_warnings?.includes('material') ? 'contracts.unavailable' : 'contracts.empty'
+))
+const recommendation = computed(() => t(orderedTemplates.value.some(item => item.recommended)
+  ? 'contracts.recommendation' : 'contracts.noRecommendation', { material: materialLabel.value }))
 const isCompany = computed(() => chosenTemplate.value?.customer_type === 'company')
 const isPickup = computed(() => chosenTemplate.value?.kind === 'pickup')
 const fields = computed(() => allFields.filter(key => (!isCompany.value || key !== 'customer')
@@ -56,7 +63,7 @@ const schemeItems = computed(() => [
 const choices = computed(() => ({
   variants: (chosenTemplate.value?.available_variants ?? ['1', '2']).map(value => ({ label: t(`contracts.variant${value}`), value })),
   products: [{ label: t('contracts.window'), value: 'window' }, { label: t('contracts.other'), value: 'other' }],
-  templates: (card.value?.templates ?? []).map(item => ({ label: item.label + (item.recommended ? ` · ${t('contracts.recommended')}` : ''), value: item.id })),
+  templates: orderedTemplates.value.map(item => ({ label: item.label + (item.recommended ? ` · ${t('contracts.recommended')}` : ''), value: item.id })),
   payments: chosenTemplate.value?.payment_schedules ?? ['70/30', '80/20', '50/20/30', '100'],
   methods: (chosenTemplate.value?.payment_methods ?? ['online', 'cash', 'bank']).map(value => ({ label: t(`contracts.${value}`), value })),
   recipients: [{ value: 'self', label: t('contracts.pickupSelf') }, { value: 'delegate', label: t('contracts.pickupDelegate') }]
@@ -252,10 +259,11 @@ onUnmounted(() => {
           <B24Card>
             <template #header><h2 class="text-lg font-semibold">{{ t('contracts.source', { id: card?.source_id }) }}</h2></template>
             <p class="mb-4 text-sm">{{ t('contracts.sourceNote') }}</p>
+            <B24Alert :title="t('contracts.materialFromCard')" :description="materialLabel" color="air-primary" class="mb-4" />
             <div class="grid gap-4 md:grid-cols-2">
               <B24FormField :label="t('contracts.variant')" :help="chosenTemplate?.available_variants.length === 1 ? t('contracts.oneVariant') : undefined"><B24Select v-model="form.variant" :items="choices.variants" class="w-full" /></B24FormField>
               <B24FormField :label="t('contracts.product')" required><B24Select v-model="product" :items="choices.products" :placeholder="t('contracts.choose')" class="w-full" /></B24FormField>
-              <B24FormField :label="t('contracts.template')" :help="t('contracts.recommendation', { material: card?.material || t(card?.lookup_warnings?.includes('material') ? 'contracts.unavailable' : 'contracts.empty') })" required>
+              <B24FormField :label="t('contracts.template')" :help="recommendation" required>
                 <B24Select v-model="template" :items="choices.templates" :placeholder="t('contracts.choose')" :b24ui="{ root: 'w-full', viewport: 'w-[min(28rem,90vw)]', item: 'h-auto min-h-9 py-2', itemLabel: 'whitespace-normal' }" class="w-full" />
               </B24FormField>
               <B24Checkbox v-model="templateConfirmed" :label="t('contracts.templateApproved')" class="self-center" />

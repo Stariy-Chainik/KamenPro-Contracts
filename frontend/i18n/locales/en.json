@@ -485,7 +485,7 @@
     "fieldWarnings": "Some card fields are ambiguous. Review the values or configure field mapping.",
     "passportPending": "The passport workflow is pending approval. Trial documents retain blank lines.",
     "previewUnavailable": "Preview unavailable. Exclude the file or check its format and permissions.",
-    "lookupWarnings": "Reference labels are unavailable to this app. Select the template and payment terms manually.",
+    "lookupWarnings": "Some reference values are unavailable to the application. Check the data and complete the missing fields manually.",
     "unavailable": "label unavailable to the app",
     "snapshotStage": "Card snapshot: stage \"{stage}\". The local trial does not change the CRM stage.",
     "working": "Processing files and generating documents…",
@@ -549,6 +549,9 @@
       "company_account": "Bank account (20 digits)",
       "company_bik": "Bank code (9 digits)",
       "company_corr_account": "Correspondent account (20 digits)"
-    }
+    },
+    "materialFromCard": "Material from the card",
+    "materialMultiple": "Multiple materials selected",
+    "noRecommendation": "No available template can be recommended for “{material}”. Select the appropriate contract manually."
   }
 }

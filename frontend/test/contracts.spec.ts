@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Attachment, ContractForm, ContractTemplate, SelectedAttachment } from '../app/utils/contracts'
-import { balanceLabelKey, companyFields, contractErrorKey, contractIssues, paymentAmounts, reconcileAttachments } from '../app/utils/contracts'
+import { balanceLabelKey, companyFields, contractErrorKey, contractIssues, paymentAmounts, recommendedTemplates, reconcileAttachments } from '../app/utils/contracts'
 
 describe('contract payment preview', () => {
   it('shows all payment stages and keeps kopecks', () => {
@@ -18,6 +18,25 @@ describe('contract payment preview', () => {
     expect(paymentAmounts('0.001', '100')).toEqual([])
     expect(paymentAmounts('1000000000', '100')).toEqual([])
     expect(paymentAmounts('999999999.994', '100')).toEqual([])
+  })
+})
+
+describe('material recommendations', () => {
+  const base: ContractTemplate = {
+    id: 'acrylic', label: 'Acrylic', material: 'acrylic', recommended: false,
+    min_days: 12, max_days: 19, kind: 'turnkey', customer_type: 'individual',
+    available_variants: ['1', '2'], payment_schedules: ['70/30'], payment_methods: ['cash']
+  }
+  const templates = [base, { ...base, id: 'quartz', label: 'Quartz', material: 'quartz' }]
+  it('puts matching templates first while retaining every manager choice', () => {
+    const result = recommendedTemplates(templates, 'quartz')
+    expect(result.map(item => [item.id, item.recommended])).toEqual([['quartz', true], ['acrylic', false]])
+    expect(templates.map(item => item.id)).toEqual(['acrylic', 'quartz'])
+  })
+  it('has no recommendation for an unknown material or a missing family', () => {
+    for (const material of ['', undefined, 'natural']) {
+      expect(recommendedTemplates(templates, material).filter(item => item.recommended)).toEqual([])
+    }
   })
 })
 
