@@ -27,8 +27,10 @@ def prepare_document(source, target, template_id):
         SOURCE_SHA256 as PRELIMINARY_SHA256,
         normalize_preliminary_source,
     )
+    from .remaining_layout import PROFILES, normalize_remaining_source
 
     entry = definition(template_id)
+    source_hash = hashlib.sha256(Path(source).read_bytes()).hexdigest()
     doc = Document(source)
     body = doc.element.body
     elements = list(body)
@@ -86,14 +88,15 @@ def prepare_document(source, target, template_id):
     anchor.append(run)
     first_appendix.addprevious(anchor)
     if template_id == "turnkey-acrylic":
-        source_hash = hashlib.sha256(Path(source).read_bytes()).hexdigest()
         if source_hash in SOURCE_PROFILES:
             normalize_turnkey_source(doc, source_hash)
     elif (
         template_id == "preliminary-acrylic"
-        and hashlib.sha256(Path(source).read_bytes()).hexdigest() == PRELIMINARY_SHA256
+        and source_hash == PRELIMINARY_SHA256
     ):
         normalize_preliminary_source(doc)
+    elif source_hash in PROFILES:
+        normalize_remaining_source(doc, template_id, source_hash)
     paragraphs = list(all_paragraphs(doc))
 
     def one(prefix):

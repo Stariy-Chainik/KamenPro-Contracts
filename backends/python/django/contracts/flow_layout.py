@@ -85,7 +85,8 @@ def normalize_source_layout(document, profile):
     if (
         len(anchors) != len(expected) or set(by_id) != expected
         or [len(t.rows) for t in signatures] != profile["signature_rows"]
-        or [len(t.rows) for t in prices] != [22, 16] or any(len(group) != 1 for group in headings)
+        or [len(t.rows) for t in prices] != profile.get("price_rows", [22, 16])
+        or any(len(group) != 1 for group in headings)
         or any(len(t.columns) != 2 for t in signatures)
         or [len(t.columns) for t in prices] != profile["price_columns"]
         or any(
@@ -112,23 +113,24 @@ def normalize_source_layout(document, profile):
     width = section.page_width - section.left_margin - section.right_margin
     for table, group in zip(signatures, groups):
         labels = table.rows[-1]
-        image_row = table.add_row()
-        labels._tr.addprevious(image_row._tr)
-        paragraph = image_row.cells[-1].paragraphs[0]
-        paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-        paragraph.paragraph_format.space_before = Pt(6)
-        paragraph.paragraph_format.space_after = Pt(3)
-        paragraph.paragraph_format.keep_with_next = True
-        paragraph.paragraph_format.line_spacing = 1
-        for index, image_id in enumerate(group):
-            anchor = by_id[image_id]
-            if index:
-                paragraph.add_run(" ").font.size = Pt(6)
-            drawing = OxmlElement("w:drawing")
-            drawing.append(_inline(anchor))
-            paragraph.add_run()._r.append(drawing)
-            _detach(anchor)
-        _keep_row(image_row)
+        if group:
+            image_row = table.add_row()
+            labels._tr.addprevious(image_row._tr)
+            paragraph = image_row.cells[-1].paragraphs[0]
+            paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+            paragraph.paragraph_format.space_before = Pt(6)
+            paragraph.paragraph_format.space_after = Pt(3)
+            paragraph.paragraph_format.keep_with_next = True
+            paragraph.paragraph_format.line_spacing = 1
+            for index, image_id in enumerate(group):
+                anchor = by_id[image_id]
+                if index:
+                    paragraph.add_run(" ").font.size = Pt(6)
+                drawing = OxmlElement("w:drawing")
+                drawing.append(_inline(anchor))
+                paragraph.add_run()._r.append(drawing)
+                _detach(anchor)
+            _keep_row(image_row)
         _table_flow(table, width)
         for cell in labels.cells:
             cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.BOTTOM
@@ -192,11 +194,12 @@ def normalize_source_layout(document, profile):
             _flag(row._tr.get_or_add_trPr(), "w:tblHeader")
         for row in table.rows[-3:]:
             _keep_row(row)
-    _remove_spacers(prices[1]._tbl, before=True)
-    page = OxmlElement("w:p")
-    prices[1]._tbl.addprevious(page)
-    paragraph = Paragraph(page, document)
-    paragraph.paragraph_format.page_break_before = True
-    paragraph.paragraph_format.line_spacing = Pt(1)
-    paragraph.paragraph_format.space_after = Pt(0)
-    paragraph.paragraph_format.keep_with_next = True
+    if len(prices) > 1:
+        _remove_spacers(prices[1]._tbl, before=True)
+        page = OxmlElement("w:p")
+        prices[1]._tbl.addprevious(page)
+        paragraph = Paragraph(page, document)
+        paragraph.paragraph_format.page_break_before = True
+        paragraph.paragraph_format.line_spacing = Pt(1)
+        paragraph.paragraph_format.space_after = Pt(0)
+        paragraph.paragraph_format.keep_with_next = True

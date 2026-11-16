@@ -1,0 +1,489 @@
+{
+  "d892abbaa58c2e8717f359227885c33a62b80d00f7e41bfc845ef304c4f6b901": {
+    "template": "pickup-acrylic",
+    "variant": "1",
+    "profile": {
+      "images": [
+        [
+          "1769706434"
+        ],
+        [
+          "2",
+          "1992542760"
+        ]
+      ],
+      "duplicate": null,
+      "signature_rows": [
+        1,
+        1
+      ],
+      "boundaries": [
+        "5. ТЕХНО"
+      ],
+      "price_rows": [],
+      "price_columns": [],
+      "comment_columns": [],
+      "pickup_tables": [
+        [
+          15,
+          2
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          1,
+          1
+        ]
+      ]
+    }
+  },
+  "80a6e26b0d6830c5dc2462bb7815307b835c81b3697ac5168731438374b8c535": {
+    "template": "pickup-acrylic",
+    "variant": "2",
+    "profile": {
+      "images": [
+        [
+          "267200560",
+          "1786284052"
+        ],
+        [
+          "1619295862",
+          "1056493239"
+        ]
+      ],
+      "duplicate": null,
+      "signature_rows": [
+        1,
+        1
+      ],
+      "boundaries": [
+        "5. ТЕХНО"
+      ],
+      "price_rows": [],
+      "price_columns": [],
+      "comment_columns": [],
+      "pickup_tables": [
+        [
+          16,
+          2
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          1,
+          1
+        ]
+      ]
+    }
+  },
+  "d33c5ec5b6678ff54c2c1f6f0c801ceb4c1c7dbb538484fe3d6b5e9ad953edfb": {
+    "template": "company-acrylic",
+    "variant": "1",
+    "profile": {
+      "images": [
+        [
+          "3"
+        ],
+        [
+          "258822178"
+        ],
+        [
+          "705476991"
+        ],
+        [
+          "974008633"
+        ],
+        [
+          "1242918735"
+        ]
+      ],
+      "duplicate": null,
+      "signature_rows": [
+        1,
+        15,
+        1,
+        1,
+        1
+      ],
+      "boundaries": [
+        "4. ПРАВА"
+      ],
+      "price_rows": [
+        22,
+        16
+      ],
+      "price_columns": [
+        6,
+        5
+      ],
+      "comment_columns": [
+        4,
+        3
+      ]
+    }
+  },
+  "8f4d1dd0fefff658fe61c41277dcab7706628911fe46478d90de0749d236a4dc": {
+    "template": "preliminary-quartz",
+    "variant": "1",
+    "profile": {
+      "images": [
+        [
+          "3"
+        ],
+        [
+          "505214186"
+        ],
+        [
+          "779962552"
+        ],
+        [
+          "728697263"
+        ],
+        [
+          "634331994"
+        ]
+      ],
+      "duplicate": null,
+      "signature_rows": [
+        1,
+        1,
+        15,
+        1,
+        1
+      ],
+      "boundaries": [
+        "3. ЦЕНА",
+        "4. ПРАВА"
+      ],
+      "price_rows": [
+        24,
+        15
+      ],
+      "price_columns": [
+        5,
+        5
+      ],
+      "comment_columns": [
+        3,
+        3
+      ]
+    }
+  },
+  "8e6f189d1101bc57cf11a83e79b20fddabab6a3cff6e104fbed56373326a32cd": {
+    "template": "preliminary-quartz",
+    "variant": "2",
+    "profile": {
+      "images": [
+        [
+          "2097750269",
+          "1157344272"
+        ],
+        [
+          "214531846"
+        ],
+        [
+          "1866691455",
+          "1056493239"
+        ],
+        [
+          "2117261829",
+          "1763796901"
+        ],
+        [
+          "2099330430",
+          "523836796"
+        ]
+      ],
+      "duplicate": "6",
+      "signature_rows": [
+        1,
+        1,
+        15,
+        1,
+        1
+      ],
+      "boundaries": [
+        "3. ЦЕНА",
+        "4. ПРАВА"
+      ],
+      "price_rows": [
+        24,
+        15
+      ],
+      "price_columns": [
+        7,
+        5
+      ],
+      "comment_columns": [
+        3,
+        3
+      ],
+      "duplicate_group": 2,
+      "duplicate_tolerance": 500
+    }
+  },
+  "dc3f8d01309dd47e0bcc77f74e92ef29714692fef7240b1940c44b98325579c7": {
+    "template": "turnkey-quartz",
+    "variant": "1",
+    "profile": {
+      "images": [
+        [
+          "3"
+        ],
+        [
+          "779962552"
+        ],
+        [
+          "728697263"
+        ],
+        [
+          "634331994"
+        ]
+      ],
+      "duplicate": null,
+      "signature_rows": [
+        1,
+        15,
+        1,
+        1
+      ],
+      "boundaries": [
+        "4. ПРАВА"
+      ],
+      "price_rows": [
+        24,
+        15
+      ],
+      "price_columns": [
+        7,
+        5
+      ],
+      "comment_columns": [
+        3,
+        3
+      ]
+    }
+  },
+  "b7ec329534f6a06e859092afdf0cb6df0bfc641351550d85a8019d7a419316bf": {
+    "template": "turnkey-quartz",
+    "variant": "2",
+    "profile": {
+      "images": [
+        [
+          "760582040",
+          "3"
+        ],
+        [
+          "310634396",
+          "1595187849"
+        ],
+        [
+          "592155530",
+          "1118487835"
+        ],
+        [
+          "2099330430",
+          "523836796"
+        ]
+      ],
+      "duplicate": "6",
+      "signature_rows": [
+        1,
+        15,
+        1,
+        1
+      ],
+      "boundaries": [
+        "4. ПРАВА"
+      ],
+      "price_rows": [
+        24,
+        15
+      ],
+      "price_columns": [
+        7,
+        5
+      ],
+      "comment_columns": [
+        3,
+        3
+      ],
+      "duplicate_group": 1,
+      "duplicate_tolerance": 500
+    }
+  },
+  "3f931d941756b12338f22409483658550758397d93b962786c1eeeb1bef3d6c2": {
+    "template": "pickup-quartz",
+    "variant": "1",
+    "profile": {
+      "images": [
+        [],
+        [],
+        []
+      ],
+      "duplicate": null,
+      "signature_rows": [
+        1,
+        1,
+        1
+      ],
+      "boundaries": [
+        "4. ПРАВА"
+      ],
+      "price_rows": [],
+      "price_columns": [],
+      "comment_columns": [],
+      "pickup_tables": [
+        [
+          1,
+          2
+        ],
+        [
+          1,
+          2
+        ]
+      ]
+    }
+  },
+  "ce013f799e719ed90209cb0945241b1ab3152de53a8d26d952eab56cb13e5a00": {
+    "template": "pickup-quartz",
+    "variant": "2",
+    "profile": {
+      "images": [
+        [
+          "1608882846"
+        ],
+        [
+          "1448788701",
+          "1770265938"
+        ],
+        [
+          "2107473647"
+        ]
+      ],
+      "duplicate": null,
+      "signature_rows": [
+        1,
+        1,
+        1
+      ],
+      "boundaries": [
+        "5. ТЕХНО"
+      ],
+      "price_rows": [],
+      "price_columns": [],
+      "comment_columns": [],
+      "pickup_tables": [
+        [
+          1,
+          2
+        ],
+        [
+          1,
+          2
+        ]
+      ]
+    }
+  },
+  "f2f52a1fbfdf092282b3e5f43d3c1259f653181d058b56497a356d07abea98b8": {
+    "template": "company-quartz",
+    "variant": "1",
+    "profile": {
+      "images": [
+        [
+          "3"
+        ],
+        [
+          "779962552"
+        ],
+        [
+          "728697263"
+        ],
+        [
+          "634331994"
+        ]
+      ],
+      "duplicate": null,
+      "signature_rows": [
+        1,
+        15,
+        1,
+        1
+      ],
+      "boundaries": [
+        "4. ПРАВА"
+      ],
+      "price_rows": [
+        24,
+        15
+      ],
+      "price_columns": [
+        7,
+        5
+      ],
+      "comment_columns": [
+        3,
+        3
+      ]
+    }
+  },
+  "b4b7603e2e7a70262a8ccc96c8feb8c29eb8550c0ee2ad94d8acf5037607c9ac": {
+    "template": "company-quartz",
+    "variant": "2",
+    "profile": {
+      "images": [
+        [
+          "1792700136"
+        ],
+        [
+          "310634396",
+          "1595187849"
+        ],
+        [
+          "592155530",
+          "1118487835"
+        ],
+        [
+          "2099330430",
+          "523836796"
+        ]
+      ],
+      "duplicate": "6",
+      "signature_rows": [
+        1,
+        15,
+        1,
+        1
+      ],
+      "boundaries": [
+        "4. ПРАВА"
+      ],
+      "price_rows": [
+        24,
+        15
+      ],
+      "price_columns": [
+        7,
+        5
+      ],
+      "comment_columns": [
+        3,
+        3
+      ],
+      "duplicate_group": 1,
+      "duplicate_tolerance": 500
+    }
+  }
+}
