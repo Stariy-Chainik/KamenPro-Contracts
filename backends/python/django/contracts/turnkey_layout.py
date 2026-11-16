@@ -1,7 +1,7 @@
-"""Flow layout for the exact reviewed turnkey acrylic, variant 2 source.
+"""Flow layout for the two exact reviewed turnkey acrylic sources.
 
-Run before placeholder preparation: replacing a payment paragraph otherwise
-deletes its anchored stamp and inherits the drawing run's 6-point style.
+Run before placeholder preparation: in variant 2 replacing a payment paragraph
+otherwise deletes its anchored stamp and inherits the drawing run's 6-point style.
 """
 
 from copy import deepcopy
@@ -28,6 +28,25 @@ IMAGE_GROUPS = (
     ("1347825160", "1983299030"),
 )
 DUPLICATE_STAMP = "6"
+VARIANT_1_SHA256 = "dfffb66a32edca8da12a413d5266fe278710505f5eb33ed41797d062ff4ffffa"
+SOURCE_PROFILES = {
+    SOURCE_SHA256: {
+        "images": IMAGE_GROUPS,
+        "duplicate": DUPLICATE_STAMP,
+        "requisites_rows": 15,
+        "price_columns": [5, 7],
+        "comment_columns": [3, 3],
+    },
+    VARIANT_1_SHA256: {
+        "images": (
+            ("3",), ("258822178",), ("705476991",), ("974008633",), ("1242918735",),
+        ),
+        "duplicate": None,
+        "requisites_rows": 13,
+        "price_columns": [6, 5],
+        "comment_columns": [4, 3],
+    },
+}
 
 
 def _inline(anchor):
@@ -52,7 +71,7 @@ def _detach(anchor):
         run.getparent().remove(run)
 
 
-def _table_flow(table, width, *, price=False):
+def _table_flow(table, width, *, comment_column=None):
     props = table._tbl.tblPr
     for floating in list(props.findall(qn("w:tblpPr"))):
         props.remove(floating)
@@ -60,11 +79,11 @@ def _table_flow(table, width, *, price=False):
     old = [column.width for column in table.columns]
     total = sum(old)
     widths = [round(width * value / total) for value in old]
-    if price:
+    if comment_column is not None:
         # Keep «комментарии» on one line without shrinking its source font.
-        extra = max(0, Pt(88) - widths[3])
+        extra = max(0, Pt(88) - widths[comment_column])
         widths[0] -= extra
-        widths[3] += extra
+        widths[comment_column] += extra
     for column, value in zip(table.columns, widths):
         column.width = value
     for row in table.rows:
@@ -79,8 +98,13 @@ def _table_flow(table, width, *, price=False):
                 paragraph.paragraph_format.widow_control = True
 
 
-def normalize_turnkey_source(document):
+def normalize_turnkey_source(document, source_hash=SOURCE_SHA256):
     """Normalize retained source blocks; reject a changed layout before mutation."""
+    profile = SOURCE_PROFILES.get(source_hash)
+    if profile is None:
+        raise ValueError("Непроверенная версия шаблона под ключ")
+    groups = profile["images"]
+    duplicate_id = profile["duplicate"]
     anchors = list(document.element.body.iter(qn("wp:anchor")))
     by_id = {a.find(qn("wp:docPr")).get("id"): a for a in anchors}
     signatures = [
@@ -90,31 +114,33 @@ def normalize_turnkey_source(document):
     ]
     prices = [t for t in document.tables if "наименование" in _text(t._tbl)[:700]]
     headings = [p for p in document.paragraphs if p.text.startswith("4. ПРАВА")]
-    expected = {i for group in IMAGE_GROUPS for i in group} | {DUPLICATE_STAMP}
+    expected = {i for group in groups for i in group}
+    if duplicate_id:
+        expected.add(duplicate_id)
     if (
         len(anchors) != len(expected) or set(by_id) != expected
-        or [len(t.rows) for t in signatures] != [1, 15, 1, 1, 1]
+        or [len(t.rows) for t in signatures] != [1, profile["requisites_rows"], 1, 1, 1]
         or [len(t.rows) for t in prices] != [22, 16] or len(headings) != 1
         or any(len(t.columns) != 2 for t in signatures)
-        or [len(t.columns) for t in prices] != [5, 7]
+        or [len(t.columns) for t in prices] != profile["price_columns"]
         or any(
             a.find(qn("a:graphic")) is None or a.find(qn("wp:extent")) is None
             for a in anchors
         )
     ):
         raise ValueError("Изменилась структура шаблона под ключ; требуется проверка вёрстки")
-    duplicate, original = by_id[DUPLICATE_STAMP], by_id[IMAGE_GROUPS[1][0]]
-    if (
-        duplicate.xpath(".//a:blip")[0].get(qn("r:embed")) != original.xpath(".//a:blip")[0].get(qn("r:embed"))
-        or dict(duplicate.find(qn("wp:extent")).attrib) != dict(original.find(qn("wp:extent")).attrib)
-    ):
-        raise ValueError("Изменилась повторная печать в реквизитах")
-
-    # Keep one occurrence of this same stamp in the requisites signature block.
-    _detach(duplicate)
+    if duplicate_id:
+        duplicate, original = by_id[duplicate_id], by_id[groups[1][0]]
+        if (
+            duplicate.xpath(".//a:blip")[0].get(qn("r:embed")) != original.xpath(".//a:blip")[0].get(qn("r:embed"))
+            or dict(duplicate.find(qn("wp:extent")).attrib) != dict(original.find(qn("wp:extent")).attrib)
+        ):
+            raise ValueError("Изменилась повторная печать в реквизитах")
+        # Keep one occurrence of this same stamp in the requisites signature block.
+        _detach(duplicate)
     section = document.sections[0]
     width = section.page_width - section.left_margin - section.right_margin
-    for table, group in zip(signatures, IMAGE_GROUPS):
+    for table, group in zip(signatures, groups):
         labels = table.rows[-1]
         image_row = table.add_row()
         labels._tr.addprevious(image_row._tr)
@@ -188,8 +214,8 @@ def normalize_turnkey_source(document):
             p.paragraph_format.line_spacing = Pt(1)
             p.paragraph_format.space_after = Pt(0)
             p.paragraph_format.keep_with_next = True
-    for table in prices:
-        _table_flow(table, width, price=True)
+    for table, column in zip(prices, profile["comment_columns"]):
+        _table_flow(table, width, comment_column=column)
         for row in table.rows[:2 if "Перечень" in _text(table.rows[0]._tr) else 1]:
             _flag(row._tr.get_or_add_trPr(), "w:tblHeader")
         for row in table.rows[-3:]:

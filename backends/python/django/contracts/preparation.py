@@ -22,7 +22,7 @@ def node_text(node):
 
 def prepare_document(source, target, template_id):
     from .engine import all_paragraphs, replace_paragraph
-    from .turnkey_layout import SOURCE_SHA256, normalize_turnkey_source
+    from .turnkey_layout import SOURCE_PROFILES, normalize_turnkey_source
 
     entry = definition(template_id)
     doc = Document(source)
@@ -81,11 +81,10 @@ def prepare_document(source, target, template_id):
     run.append(text)
     anchor.append(run)
     first_appendix.addprevious(anchor)
-    if (
-        template_id == "turnkey-acrylic"
-        and hashlib.sha256(Path(source).read_bytes()).hexdigest() == SOURCE_SHA256
-    ):
-        normalize_turnkey_source(doc)
+    if template_id == "turnkey-acrylic":
+        source_hash = hashlib.sha256(Path(source).read_bytes()).hexdigest()
+        if source_hash in SOURCE_PROFILES:
+            normalize_turnkey_source(doc, source_hash)
     paragraphs = list(all_paragraphs(doc))
 
     def one(prefix):
