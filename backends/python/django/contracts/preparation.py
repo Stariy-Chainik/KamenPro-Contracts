@@ -23,6 +23,10 @@ def node_text(node):
 def prepare_document(source, target, template_id):
     from .engine import all_paragraphs, replace_paragraph
     from .turnkey_layout import SOURCE_PROFILES, normalize_turnkey_source
+    from .preliminary_layout import (
+        SOURCE_SHA256 as PRELIMINARY_SHA256,
+        normalize_preliminary_source,
+    )
 
     entry = definition(template_id)
     doc = Document(source)
@@ -85,6 +89,11 @@ def prepare_document(source, target, template_id):
         source_hash = hashlib.sha256(Path(source).read_bytes()).hexdigest()
         if source_hash in SOURCE_PROFILES:
             normalize_turnkey_source(doc, source_hash)
+    elif (
+        template_id == "preliminary-acrylic"
+        and hashlib.sha256(Path(source).read_bytes()).hexdigest() == PRELIMINARY_SHA256
+    ):
+        normalize_preliminary_source(doc)
     paragraphs = list(all_paragraphs(doc))
 
     def one(prefix):

@@ -64,7 +64,7 @@ def fixture(source_hash=SOURCE_SHA256):
     document.add_paragraph("4. ПРАВА И ОБЯЗАТЕЛЬСТВА СТОРОН")
     document.add_paragraph("4.1. Текст обязательств без изменений.")
     document.add_paragraph("13. РЕКВИЗИТЫ И ПОДПИСИ СТОРОН")
-    requisites = signature(profile["requisites_rows"], groups[1])
+    requisites = signature(profile["signature_rows"][1], groups[1])
     requisites.cell(0, 1).text = "Контакт подрядчика"
     picture(requisites.cell(1, 1).paragraphs[0], groups[1][0])
     if profile["duplicate"]:
