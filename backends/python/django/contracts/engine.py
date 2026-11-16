@@ -19,6 +19,7 @@ from PIL import Image
 
 from .definitions import COMPANY_FIELDS, definition
 from .package_fidelity import preserve_package_parts
+from .text_slots import replace_matches
 
 SCHEMES = {"70/30": (70, 0, 30), "80/20": (80, 0, 20), "50/20/30": (50, 20, 30), "100": (100, 0, 0)}
 METHODS = {
@@ -311,7 +312,7 @@ def build_docx(template, data, assets, target, *, passport_pending=False):
             result = re.sub(r"\{\{(\w+)\}\}", lambda m: values.get(m[1], m[0]), p.text)
             if "{{" in result:
                 raise ValueError("В шаблоне остались незаполненные поля")
-            replace_paragraph(p, result)
+            replace_matches(p, r"\{\{(\w+)\}\}", lambda m: values[m[1]])
     # Image bytes are inserted directly. No OCR, cropping, rotation or text comparison.
     section = doc.sections[0]
     width = section.page_width - section.left_margin - section.right_margin

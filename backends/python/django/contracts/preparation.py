@@ -13,6 +13,7 @@ from docx.shared import Pt
 
 from .definitions import DEFINITIONS, definition
 from .package_fidelity import preserve_package_parts
+from .text_slots import replace_matches, replace_range
 
 
 def node_text(node):
@@ -87,50 +88,40 @@ def prepare_document(source, target, template_id):
             raise ValueError(f"Неоднозначная структура шаблона: {prefix}")
         return found[0]
 
-    replace_paragraph(one("ДОГОВОР ПОДРЯДА №"), "ДОГОВОР ПОДРЯДА № {{number}}")
-    replace_paragraph(
-        one("г. Москва"),
-        "г. Москва                                                       {{date_display}}",
-    )
+    title = one("ДОГОВОР ПОДРЯДА №")
+    replace_range(title, title.text.index("№") + 1, len(title.text), " {{number}}")
+    date_paragraph = one("г. Москва")
+    date_start = re.match(r"г\. Москва\s*", date_paragraph.text).end()
+    replace_range(date_paragraph, date_start, len(date_paragraph.text), "{{date_display}}")
     if entry["customer_type"] == "company":
         intro = one("Общество с ограниченной ответственностью")
-        text = re.sub(
-            r"^Общество с ограниченной ответственностью\s+_+", "{{company_name}}", intro.text
+        replace_matches(
+            intro, r"^Общество с ограниченной ответственностью\s+_+", "{{company_name}}", count=1
         )
         for slot in ("company_ogrn", "company_director_genitive"):
-            text, count = re.subn(r"_{3,}", "{{" + slot + "}}", text, count=1)
+            count = replace_matches(intro, r"_{3,}", "{{" + slot + "}}", count=1)
             if count != 1:
                 raise ValueError("Не найдены реквизиты юрлица в преамбуле")
-        replace_paragraph(intro, text)
     else:
         intro = one("Гражданин(ка) РФ")
-        replace_paragraph(
-            intro,
-            re.sub(
-                r"(Гражданин\(ка\) РФ).*?(,\s*именуемый)", r"\1 {{customer}}\2", intro.text, count=1
-            ),
-        )
+        customer = re.search(r"Гражданин\(ка\) РФ\s*(.*?)(?=,\s*именуемый)", intro.text)
+        replace_range(intro, customer.start(1), customer.end(1), "{{customer}}")
     price = one("3.1.")
-    tax = re.search(r"НДС.*", price.text)
-    replace_paragraph(
-        price,
-        "3.1. Общая стоимость Работ составляет: {{total_text}}" + (", " + tax[0] if tax else "."),
-    )
+    amount_start = re.search(r"составляет:\s*", price.text).end()
+    tax = re.search(r",?\s*НДС", price.text)
+    amount_end = tax.start() if tax else len(price.text.rstrip(".\n "))
+    replace_range(price, amount_start, amount_end, "{{total_text}}")
     deadline = one("2.1.")
-    text, count = re.subn(
-        r"от\s+12\s*\([^)]*\),?\s*но не позднее\s+19\s*\([^)]*\)",
-        "от {{min_days}}, но не позднее {{max_days}}",
-        deadline.text,
-        count=1,
+    days = re.search(
+        r"от\s+(12\s*\([^)]*\)),?\s*но не позднее\s+(19\s*\([^)]*\))", deadline.text
     )
-    if count != 1:
+    if days is None:
         raise ValueError("Сроки исходника требуют отдельного адаптера")
-    replace_paragraph(deadline, text)
+    replace_range(deadline, days.start(2), days.end(2), "{{max_days}}")
+    replace_range(deadline, days.start(1), days.end(1), "{{min_days}}")
     if entry["customer_type"] == "company":
         payment = one("3.3.")
-        replace_paragraph(
-            payment, re.sub(r"_{3,}\s*рублей 00 копеек", "{{total_text}}", payment.text, count=1)
-        )
+        replace_matches(payment, r"_{3,}\s*рублей 00 копеек", "{{total_text}}", count=1)
     elif entry["kind"] == "pickup":
         heading = one("Оплата производится в следующем порядке:")
         heading._p.get_or_add_pPr().get_or_add_numPr().get_or_add_numId().val = 0
@@ -239,10 +230,8 @@ def prepare_document(source, target, template_id):
     address.paragraph_format.page_break_before = True
     for p in list(all_paragraphs(doc)):
         if re.match(r"Я,\s*_", p.text.strip()):
-            text = p.text
             for slot in ("customer", "registration", "passport"):
-                text = re.sub(r"_{3,}", "{{" + slot + "}}", text, count=1)
-            replace_paragraph(p, text)
+                replace_matches(p, r"_{3,}", "{{" + slot + "}}", count=1)
         elif (
             p._p.getroottree().getroot().tag in (qn("w:hdr"), qn("w:ftr"))
             and p.text.strip().casefold().startswith("договор подряда №")
