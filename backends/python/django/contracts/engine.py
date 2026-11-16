@@ -19,6 +19,7 @@ from PIL import Image
 
 from .definitions import COMPANY_FIELDS, definition
 from .package_fidelity import preserve_package_parts
+from .signature_layout import repair_signature_layout
 from .text_slots import replace_matches
 
 SCHEMES = {"70/30": (70, 0, 30), "80/20": (80, 0, 20), "50/20/30": (50, 20, 30), "100": (100, 0, 0)}
@@ -247,6 +248,7 @@ def build_docx(template, data, assets, target, *, passport_pending=False):
         data = {**data, **{name: "____________________" for name in PASSPORT_FIELDS}}
     entry = definition(data["template"])
     doc = Document(template)
+    repair_signature_layout(doc, data["template"], data["variant"])
     if entry.get("pickup_power_of_attorney") and data["pickup_recipient"] == "self":
         removing = False
         for node in list(doc.element.body):
