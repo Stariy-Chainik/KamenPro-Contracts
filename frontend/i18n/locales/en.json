@@ -452,7 +452,7 @@
     "down": "Move down",
     "orderApproved": "I approve the selected attachments and their order",
     "retained": "Service prices, additional terms, care instructions and consent are retained",
-    "retainedPickup": "Care, transport instructions and consent are retained; a power of attorney is included for a delegate",
+    "retainedPickup": "Original pickup appendices are retained: terms, instructions and consent where included in the selected template",
     "reviewNote": "Trial document for review. Payment clauses follow the selected schedule and require approval before production use.",
     "generate": "Generate Word and PDF",
     "download": "Download Word and PDF",
@@ -536,6 +536,7 @@
     "pickupDelegateName": "Authorized recipient full name",
     "pickupAuthorityHelp": "A power of attorney will be included. Passport details, its issue date and signatures remain blank for manual completion.",
     "pickupBalance": "Balance on acceptance",
+    "pickupBalanceBeforeShipment": "Balance before warehouse shipment",
     "companyFields": {
       "company_name": "Full customer company name",
       "company_ogrn": "Company registration number (13 digits)",

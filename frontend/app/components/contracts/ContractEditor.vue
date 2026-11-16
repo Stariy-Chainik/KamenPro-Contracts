@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Attachment, ContractCard, ContractForm } from '~/utils/contracts'
-import { companyFields, contractErrorKey, contractIssues, paymentAmounts, reconcileAttachments } from '~/utils/contracts'
+import { balanceLabelKey, companyFields, contractErrorKey, contractIssues, paymentAmounts, reconcileAttachments } from '~/utils/contracts'
 
 const props = defineProps<{ mode: 'local' | 'portal', itemId?: number }>()
 const lookupId = ref(props.itemId ? String(props.itemId) : '')
@@ -36,7 +36,7 @@ const isPickup = computed(() => chosenTemplate.value?.kind === 'pickup')
 const fields = computed(() => allFields.filter(key => (!isCompany.value || key !== 'customer')
   && (!card.value?.passport_pending || !['passport', 'issued_by', 'issued_date', 'registration'].includes(key))))
 const totals = computed(() => paymentAmounts(form.amount, form.scheme))
-const paymentStages = computed(() => totals.value.map((amount, index) => ({ amount, label: isPickup.value && index === 2 ? t('contracts.pickupBalance') : t(`contracts.stage${index}`) })).filter(item => Number(item.amount) > 0))
+const paymentStages = computed(() => totals.value.map((amount, index) => ({ amount, label: index === 2 ? t(balanceLabelKey(chosenTemplate.value, form.variant)) : t(`contracts.stage${index}`) })).filter(item => Number(item.amount) > 0))
 const issues = computed(() => contractIssues(form, {
   template: template.value, templateConfirmed: templateConfirmed.value,
   product: product.value, schemeId: selectedScheme.value,
@@ -281,7 +281,7 @@ onUnmounted(() => {
               </B24FormField>
             </div>
           </B24Card>
-          <B24Card v-if="isPickup">
+          <B24Card v-if="chosenTemplate?.pickup_power_of_attorney">
             <template #header><h2 class="text-lg font-semibold">{{ t('contracts.pickupTitle') }}</h2></template>
             <B24FormField :label="t('contracts.pickupRecipient')" required><B24Select v-model="form.pickup_recipient" :items="choices.recipients" :placeholder="t('contracts.choose')" class="w-full" /></B24FormField>
             <B24FormField v-if="form.pickup_recipient === 'delegate'" :label="t('contracts.pickupDelegateName')" :help="t('contracts.pickupAuthorityHelp')" required class="mt-4"><B24Input v-model="form.pickup_delegate" class="w-full" /></B24FormField>

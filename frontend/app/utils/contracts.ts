@@ -2,7 +2,8 @@ export type Attachment = { id: string, name: string, role?: string, material?: s
 export type ContractTemplate = {
   id: string, label: string, material: string, recommended: boolean, min_days: number, max_days: number,
   kind: 'preliminary' | 'turnkey' | 'pickup', customer_type: 'individual' | 'company',
-  available_variants: string[], payment_schedules: string[], payment_methods: string[]
+  available_variants: string[], payment_schedules: string[], payment_methods: string[],
+  pickup_power_of_attorney?: boolean, balance_moments?: Record<string, 'acceptance' | 'before_shipment'>
 }
 export const companyFields = ['company_name', 'company_ogrn', 'company_inn', 'company_kpp', 'company_address', 'company_director', 'company_director_genitive', 'company_bank', 'company_account', 'company_bik', 'company_corr_account'] as const
 export type CompanyField = typeof companyFields[number]
@@ -57,6 +58,13 @@ export function paymentAmounts(amount: string, scheme: string): string[] {
   return [first, second, total - first - second].map(cents => (cents / 100).toFixed(2))
 }
 
+export function balanceLabelKey(template: ContractTemplate | undefined, variant: string): string {
+  if (template?.kind !== 'pickup') return 'contracts.stage2'
+  return template.balance_moments?.[variant] === 'before_shipment'
+    ? 'contracts.pickupBalanceBeforeShipment'
+    : 'contracts.pickupBalance'
+}
+
 export function reconcileAttachments(current: SelectedAttachment[], source: Attachment[], uploads: Attachment[], chosen?: Attachment): SelectedAttachment[] {
   const available = new Map([...source.filter(item => item.role !== 'scheme'), ...uploads].map(item => [item.id, item]))
   if (chosen) available.set(chosen.id, { ...chosen, role: 'scheme' })
@@ -96,7 +104,7 @@ export function contractIssues(form: ContractForm, selection: {
       if (form[field as CompanyField]?.trim() && !new RegExp(`^\\d{${length}}$`).test(form[field as CompanyField]!)) issues.push(field)
     }
   }
-  if (meta?.kind === 'pickup') {
+  if (meta?.pickup_power_of_attorney) {
     if (!['self', 'delegate'].includes(form.pickup_recipient ?? '')) issues.push('pickupRecipient')
     if (form.pickup_recipient === 'delegate' && !form.pickup_delegate?.trim()) issues.push('pickupDelegate')
   }

@@ -66,6 +66,11 @@
     "sources": {
       "1": "d892abbaa58c2e8717f359227885c33a62b80d00f7e41bfc845ef304c4f6b901",
       "2": "80a6e26b0d6830c5dc2462bb7815307b835c81b3697ac5168731438374b8c535"
+    },
+    "pickup_power_of_attorney": true,
+    "balance_moments": {
+      "1": "acceptance",
+      "2": "acceptance"
     }
   },
   {
@@ -131,6 +136,33 @@
     "sources": {
       "1": "dc3f8d01309dd47e0bcc77f74e92ef29714692fef7240b1940c44b98325579c7",
       "2": "b7ec329534f6a06e859092afdf0cb6df0bfc641351550d85a8019d7a419316bf"
+    }
+  },
+  {
+    "id": "pickup-quartz",
+    "label": "Самовывоз · кварц",
+    "material": "quartz",
+    "kind": "pickup",
+    "customer_type": "individual",
+    "min_days": 12,
+    "max_days": 19,
+    "payment_schedules": [
+      "70/30",
+      "80/20",
+      "100"
+    ],
+    "payment_methods": [
+      "cash",
+      "bank"
+    ],
+    "sources": {
+      "1": "3f931d941756b12338f22409483658550758397d93b962786c1eeeb1bef3d6c2",
+      "2": "ce013f799e719ed90209cb0945241b1ab3152de53a8d26d952eab56cb13e5a00"
+    },
+    "pickup_power_of_attorney": false,
+    "balance_moments": {
+      "1": "acceptance",
+      "2": "before_shipment"
     }
   },
   {

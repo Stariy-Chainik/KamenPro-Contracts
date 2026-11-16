@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Attachment, ContractForm, ContractTemplate, SelectedAttachment } from '../app/utils/contracts'
-import { companyFields, contractErrorKey, contractIssues, paymentAmounts, reconcileAttachments } from '../app/utils/contracts'
+import { balanceLabelKey, companyFields, contractErrorKey, contractIssues, paymentAmounts, reconcileAttachments } from '../app/utils/contracts'
 
 describe('contract payment preview', () => {
   it('shows all payment stages and keeps kopecks', () => {
@@ -88,11 +88,18 @@ describe('contract readiness', () => {
     expect(contractIssues({ ...company, company_director: '' }, chosen)).toContain('company_director')
   })
   it('requires a pickup recipient and asks for a delegate name only when applicable', () => {
-    const pickup: ContractTemplate = { ...corporate, id: 'pickup-acrylic', kind: 'pickup', customer_type: 'individual', available_variants: ['1', '2'], payment_schedules: ['70/30', '80/20', '100'], payment_methods: ['cash', 'bank'] }
+    const pickup: ContractTemplate = { ...corporate, id: 'pickup-acrylic', kind: 'pickup', customer_type: 'individual', available_variants: ['1', '2'], payment_schedules: ['70/30', '80/20', '100'], payment_methods: ['cash', 'bank'], pickup_power_of_attorney: true }
     const chosen = { ...selection, template: pickup.id, templateMeta: pickup }
     expect(contractIssues(form, chosen)).toContain('pickupRecipient')
     expect(contractIssues({ ...form, pickup_recipient: 'self' }, chosen)).toEqual([])
     expect(contractIssues({ ...form, pickup_recipient: 'delegate' }, chosen)).toContain('pickupDelegate')
     expect(contractIssues({ ...form, pickup_recipient: 'self', scheme: '50/20/30' }, chosen)).toContain('payment')
+  })
+  it('updates quartz pickup timing with the chosen variant without asking for an absent power of attorney', () => {
+    const pickup: ContractTemplate = { ...corporate, id: 'pickup-quartz', kind: 'pickup', material: 'quartz', customer_type: 'individual', available_variants: ['1', '2'], payment_schedules: ['70/30', '80/20', '100'], payment_methods: ['cash', 'bank'], pickup_power_of_attorney: false, balance_moments: { 1: 'acceptance', 2: 'before_shipment' } }
+    expect(contractIssues(form, { ...selection, template: pickup.id, templateMeta: pickup })).toEqual([])
+    expect(balanceLabelKey(pickup, '1')).toBe('contracts.pickupBalance')
+    expect(balanceLabelKey(pickup, '2')).toBe('contracts.pickupBalanceBeforeShipment')
+    expect(balanceLabelKey(corporate, '1')).toBe('contracts.stage2')
   })
 })

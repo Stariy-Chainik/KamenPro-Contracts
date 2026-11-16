@@ -8,7 +8,7 @@ from django.test import SimpleTestCase
 from docx import Document
 from PIL import Image
 
-from .definitions import DEFINITIONS, definition
+from .definitions import DEFINITIONS, definition, public_definition
 from .engine import build_docx, validate
 from .preparation import prepare_available, prepare_document
 from .tests import form
@@ -32,6 +32,8 @@ def source_document(path, entry):
         document.add_paragraph("Оплата производится в следующем порядке:")
         document.add_paragraph("3.3.1. Предоплату ______ рублей вносит Заказчик.")
         document.add_paragraph("3.3.2. Остаток ______ рублей при приёмке.")
+        if entry["id"] == "pickup-quartz":
+            document.add_paragraph("3.4.1. Аванс 100%: ______ рублей в течение 1 дня.")
     else:
         document.add_paragraph("3.3. Оплата:")
         if entry["kind"] == "turnkey":
@@ -46,9 +48,20 @@ def source_document(path, entry):
         document.add_paragraph("_________ рублей 00 копеек в течение 1 дня.")
         document.add_paragraph("3.4.2. Днём оплаты считается поступление средств.")
     document.add_paragraph("13. РЕКВИЗИТЫ И ПОДПИСИ СТОРОН")
-    table = document.add_table(rows=15, cols=2)
-    table.cell(0, 0).text = "Заказчик:"
-    table.cell(1, 0).text = "Паспорт:"
+    if entry["id"] == "pickup-quartz":
+        table = document.add_table(rows=1, cols=2)
+        table.cell(0, 0).text = "Заказчик:"
+        for text in [
+            "",
+            "Старый клиент",
+            "Паспорт: старый",
+            *["Старые реквизиты"] * 10,
+        ]:
+            table.cell(0, 0).add_paragraph(text)
+    else:
+        table = document.add_table(rows=15, cols=2)
+        table.cell(0, 0).text = "Заказчик:"
+        table.cell(1, 0).text = "Паспорт:"
     for i, row in enumerate(table.rows):
         row.cells[1].text = f"Тестовый подрядчик — строка {i}"
     if entry["kind"] == "pickup":
@@ -65,7 +78,7 @@ def source_document(path, entry):
         "Инструкция по уходу",
     ]:
         document.add_paragraph(text)
-    if entry["kind"] == "pickup":
+    if entry.get("pickup_power_of_attorney"):
         for text in [
             "ДОВЕРЕННОСТЬ",
             "Я, (ФИО полностью)",
@@ -115,9 +128,9 @@ def family_form(identifier):
 
 class TemplateFamiliesTests(SimpleTestCase):
     def test_only_reviewed_families_and_source_variants_are_registered(self):
-        self.assertEqual(len(DEFINITIONS), 7)
-        self.assertEqual(sum(len(entry["sources"]) for entry in DEFINITIONS), 13)
-        self.assertNotIn("pickup-quartz", [entry["id"] for entry in DEFINITIONS])
+        self.assertEqual(len(DEFINITIONS), 8)
+        self.assertEqual(sum(len(entry["sources"]) for entry in DEFINITIONS), 15)
+        self.assertEqual(list(definition("pickup-quartz")["sources"]), ["1", "2"])
         self.assertEqual(list(definition("company-acrylic")["sources"]), ["1"])
 
     def test_company_policy_and_missing_variant_cannot_be_overridden(self):
@@ -133,9 +146,17 @@ class TemplateFamiliesTests(SimpleTestCase):
                 validate({**data, **patch}, passport_pending=True)
 
     def test_two_stage_templates_do_not_accept_three_stage_schedule(self):
-        for identifier in ("turnkey-acrylic", "turnkey-quartz", "pickup-acrylic"):
+        for identifier in (
+            "turnkey-acrylic",
+            "turnkey-quartz",
+            "pickup-acrylic",
+            "pickup-quartz",
+        ):
             with self.subTest(identifier=identifier), self.assertRaises(ValueError):
-                validate({**family_form(identifier), "scheme": "50/20/30"}, passport_pending=True)
+                validate(
+                    {**family_form(identifier), "scheme": "50/20/30"},
+                    passport_pending=True,
+                )
 
     def test_unknown_source_is_never_published_as_a_template(self):
         with TemporaryDirectory() as tmp:
@@ -156,20 +177,35 @@ class TemplateFamiliesTests(SimpleTestCase):
                     source_document(original, entry)
                     prepare_document(original, prepared, entry["id"])
                     build_docx(
-                        prepared, family_form(entry["id"]), [], result, passport_pending=True
+                        prepared,
+                        family_form(entry["id"]),
+                        [],
+                        result,
+                        passport_pending=True,
                     )
                     document = Document(result)
                     text = "\n".join(p.text for p in document.paragraphs)
                     self.assertNotIn("{{", text)
+                    all_text = (
+                        text
+                        + "\n"
+                        + "\n".join(
+                            c.text for t in document.tables for row in t.rows for c in row.cells
+                        )
+                    )
+                    self.assertNotIn("Старые реквизиты", all_text)
+                    self.assertNotIn("Старый клиент", all_text)
                     self.assertNotIn("Старый клиент", text)
                     self.assertNotIn("Старая схема", text)
                     self.assertNotIn("ТЕХНИЧЕСКОЕ ЗАДАНИЕ", text)
                     self.assertNotIn("_________ рублей 00 копеек в течение 1 дня.", text)
                     self.assertIn(
-                        "ПРОБНЫЙ ДОГОВОР", document.sections[0].first_page_header.paragraphs[0].text
+                        "ПРОБНЫЙ ДОГОВОР",
+                        document.sections[0].first_page_header.paragraphs[0].text,
                     )
                     self.assertIn(
-                        "Договор Подряда № ТЕСТ-1 от", document.sections[0].header.paragraphs[0].text
+                        "Договор Подряда № ТЕСТ-1 от",
+                        document.sections[0].header.paragraphs[0].text,
                     )
                     if entry["kind"] == "turnkey" and entry["customer_type"] == "individual":
                         payment = next(
@@ -191,6 +227,59 @@ class TemplateFamiliesTests(SimpleTestCase):
                         self.assertEqual(a.read("word/styles.xml"), b.read("word/styles.xml"))
                         self.assertEqual(a.read("word/settings.xml"), b.read("word/settings.xml"))
 
+    def test_quartz_pickup_balance_follows_variant_and_cannot_be_overridden(self):
+        entry = definition("pickup-quartz")
+        public = public_definition(entry, ["1", "2"])
+        self.assertEqual(public["balance_moments"], {"1": "acceptance", "2": "before_shipment"})
+        self.assertFalse(public["pickup_power_of_attorney"])
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source_document(root / "source.docx", entry)
+            prepare_document(root / "source.docx", root / "prepared.docx", entry["id"])
+            for variant, expected, absent in [
+                ("1", "в момент приёмки Работ", "перед отгрузкой"),
+                (
+                    "2",
+                    "перед отгрузкой изделий со склада Поставщика",
+                    "в момент приёмки",
+                ),
+            ]:
+                for schedule in ("70/30", "80/20", "100"):
+                    for method in ("cash", "bank"):
+                        with self.subTest(variant=variant, schedule=schedule, method=method):
+                            data = {
+                                **family_form(entry["id"]),
+                                "variant": variant,
+                                "scheme": schedule,
+                                "method": method,
+                                "pickup_recipient": "",
+                                "pickup_delegate": "",
+                                "balance_moment": "forged",
+                            }
+                            build_docx(
+                                root / "prepared.docx",
+                                data,
+                                [],
+                                root / "result.docx",
+                                passport_pending=True,
+                            )
+                            document = Document(root / "result.docx")
+                            text = "\n".join(p.text for p in document.paragraphs)
+                            payment = next(
+                                p.text for p in document.paragraphs if p.text.startswith("3.3.2.")
+                            )
+                            self.assertNotIn(absent, payment)
+                            self.assertNotIn("ДОВЕРЕННОСТЬ", text)
+                            self.assertNotIn("forged", text)
+                            self.assertIn("применяется график и суммы, указанные в п. 3.3", text)
+                            self.assertNotIn("Аванс 100%:", text)
+                            if schedule == "100":
+                                self.assertIn("Доплата не предусмотрена", payment)
+                                self.assertNotIn(expected, payment)
+                            else:
+                                self.assertIn(expected, payment)
+                                self.assertIn("30%" if schedule == "70/30" else "20%", payment)
+
     def test_pickup_without_delegate_omits_power_of_attorney_but_keeps_consent(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -202,7 +291,11 @@ class TemplateFamiliesTests(SimpleTestCase):
                 "pickup_delegate": "",
             }
             build_docx(
-                root / "prepared.docx", data, [], root / "result.docx", passport_pending=True
+                root / "prepared.docx",
+                data,
+                [],
+                root / "result.docx",
+                passport_pending=True,
             )
             text = "\n".join(p.text for p in Document(root / "result.docx").paragraphs)
             self.assertNotIn("ДОВЕРЕННОСТЬ", text)

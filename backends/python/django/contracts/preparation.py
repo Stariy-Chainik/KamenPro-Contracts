@@ -137,6 +137,10 @@ def prepare_document(source, target, template_id):
         replace_paragraph(heading, "{{payment_heading}}")
         replace_paragraph(one("3.3.1."), "{{payment_first}}")
         replace_paragraph(one("3.3.2."), "{{payment_last}}")
+        if any(p.text.strip().startswith("3.4.1.") for p in paragraphs):
+            # One quartz source also has the separate 100% bank-payment clause.
+            # Keep it consistent with the schedule explicitly selected in the form.
+            replace_paragraph(one("3.4.1."), "{{payment_bank}}")
     else:
         heading = next(p for p in paragraphs if re.match(r"^3\.3\.\s", p.text.strip()))
         replace_paragraph(heading, "{{payment_heading}}")
@@ -165,7 +169,7 @@ def prepare_document(source, target, template_id):
     table = next(
         t
         for t in doc.tables
-        if t.cell(0, 0).text.strip() == "Заказчик:"
+        if t.cell(0, 0).paragraphs[0].text.strip() == "Заказчик:"
         and "Паспорт:" in " ".join(c.text for row in t.rows for c in row.cells)
     )
     if entry["customer_type"] == "company":
@@ -196,9 +200,17 @@ def prepare_document(source, target, template_id):
             "Конт. телефон: {{phone}}",
             "Доп. конт. телефон: {{extra_phone}}",
         ]
-    if len(table.rows) < len(customer_lines) + 1:
+    if len(table.rows) == 1:
+        # Quartz pickup keeps all customer details in one multiline cell.
+        # Replace every old value, including filled client data and extra phone lines.
+        cell = table.cell(0, 0)
+        if len(cell.paragraphs) < len(customer_lines):
+            raise ValueError("Недостаточно строк для реквизитов заказчика")
+        for i, paragraph in enumerate(cell.paragraphs):
+            replace_paragraph(paragraph, customer_lines[i] if i < len(customer_lines) else "")
+    elif len(table.rows) < len(customer_lines) + 1:
         raise ValueError("Недостаточно строк для реквизитов заказчика")
-    for i, row in enumerate(table.rows):
+    for i, row in enumerate(table.rows if len(table.rows) > 1 else []):
         cell = row.cells[0]
         value = (
             customer_lines[i]
@@ -241,7 +253,7 @@ def prepare_document(source, target, template_id):
                 p,
                 "{{date_display}}                       __________________ /____________________________/",
             )
-    if entry["kind"] == "pickup":
+    if entry.get("pickup_power_of_attorney"):
         power = next(i for i, p in enumerate(doc.paragraphs) if p.text.strip() == "ДОВЕРЕННОСТЬ")
         power_paragraphs = doc.paragraphs[power:]
         for p in power_paragraphs:
@@ -265,6 +277,32 @@ def prepare_document(source, target, template_id):
                 )
     # Do not leave an appendix label at the foot of the preceding page.
     from docx.text.paragraph import Paragraph
+
+    if template_id == "pickup-quartz":
+        # These sources use blank paragraphs for pagination. After removing the old
+        # specification, keep care and consent as complete, separately started sections.
+        for paragraph in doc.paragraphs:
+            title = paragraph.text.strip()
+            if title == "СОГЛАСИЕ" or title.startswith("Инструкция по эксплуатации и уходу"):
+                previous = paragraph._p.getprevious()
+                while previous is not None and previous.tag == qn("w:p") and not node_text(previous):
+                    if list(previous.iter(qn("w:drawing"))) or list(previous.iter(qn("w:pict"))):
+                        break
+                    sibling = previous.getprevious()
+                    body.remove(previous)
+                    previous = sibling
+                paragraph.paragraph_format.page_break_before = True
+                paragraph.paragraph_format.keep_with_next = True
+            elif re.match(r"^\d+\.\s*[А-ЯЁ][А-ЯЁ\s]+$", title) or re.match(r"^\d+\.\d+\..*:$", title):
+                paragraph.paragraph_format.keep_with_next = True
+        for retained_table in doc.tables:
+            for row in retained_table.rows:
+                for cell in row.cells:
+                    if not any(p.text.startswith("Подпись Заказчика, ознакомлен:") for p in cell.paragraphs):
+                        continue
+                    for paragraph in cell.paragraphs[:-1]:
+                        if not paragraph.text.strip() and not list(paragraph._p.iter(qn("w:drawing"))):
+                            cell._tc.remove(paragraph._p)
 
     for node in body:
         if node.tag != qn("w:p") or not node_text(node).casefold().startswith("приложение"):

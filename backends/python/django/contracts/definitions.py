@@ -43,4 +43,10 @@ def public_definition(entry, available_variants, material=""):
     } | {
         "recommended": entry["material"] == material,
         "available_variants": sorted(set(available_variants) & set(entry["sources"])),
+        "pickup_power_of_attorney": entry.get("pickup_power_of_attorney", False),
+        "balance_moments": {
+            variant: moment
+            for variant, moment in entry.get("balance_moments", {}).items()
+            if variant in available_variants
+        },
     }

@@ -163,7 +163,7 @@ def validate(data, *, passport_pending=False):
     if entry["customer_type"] == "company":
         required.remove("customer")
         required.extend(COMPANY_FIELDS)
-    if entry["kind"] == "pickup":
+    if entry.get("pickup_power_of_attorney"):
         if data.get("pickup_recipient") not in ("self", "delegate"):
             raise ValueError("Выберите получателя при самовывозе")
         if data["pickup_recipient"] == "delegate":
@@ -246,7 +246,7 @@ def build_docx(template, data, assets, target, *, passport_pending=False):
         data = {**data, **{name: "____________________" for name in PASSPORT_FIELDS}}
     entry = definition(data["template"])
     doc = Document(template)
-    if entry["kind"] == "pickup" and data["pickup_recipient"] == "self":
+    if entry.get("pickup_power_of_attorney") and data["pickup_recipient"] == "self":
         removing = False
         for node in list(doc.element.body):
             text = "".join(n.text or "" for n in node.iter(qn("w:t"))).strip()
@@ -286,7 +286,9 @@ def build_docx(template, data, assets, target, *, passport_pending=False):
         else "3.3.2. Дополнительная предоплата после контрольного замера не предусмотрена."
     )
     moment = (
-        "в момент приёмки Работ и подписания Акта выполненных работ"
+        "перед отгрузкой изделий со склада Поставщика"
+        if entry.get("balance_moments", {}).get(data["variant"]) == "before_shipment"
+        else "в момент приёмки Работ и подписания Акта выполненных работ"
         if entry["kind"] == "pickup"
         else "в момент доставки"
         if data["method"] == "cash"
@@ -296,7 +298,7 @@ def build_docx(template, data, assets, target, *, passport_pending=False):
     values["payment_last"] = (
         f"{last_number} Оставшиеся {percents[2]}% от стоимости Договора, {amount_text(last)}, Заказчик оплачивает {moment}."
         if last
-        else f"{last_number} Доплата при {'приёмке' if entry['kind'] == 'pickup' else 'доставке'} не предусмотрена: стоимость Договора оплачена полностью по п. 3.3.1."
+        else f"{last_number} Доплата не предусмотрена: стоимость Договора оплачена полностью по п. 3.3.1."
     )
     values["payment_bank"] = (
         "3.4.1. При оплате по счёту применяется график и суммы, указанные в п. 3.3 настоящего Договора."
