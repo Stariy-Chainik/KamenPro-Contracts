@@ -349,7 +349,7 @@ onUnmounted(() => {
 <template>
   <B24DashboardPanel id="local-contracts" :b24ui="{ body: 'p-5 overflow-y-auto' }">
     <template #header>
-      <B24DashboardNavbar :title="t('contracts.title')" />
+      <B24DashboardNavbar v-if="!embedded" :title="t('contracts.title')" />
     </template>
     <template #body>
       <B24Alert v-if="busy" :title="t('contracts.working')" class="mx-auto mb-4 max-w-5xl" />
