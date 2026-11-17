@@ -523,7 +523,9 @@
       "company_corr_account": "Check Correspondent account (20 digits).",
       "variant": "Choose an available document variant.",
       "pickupRecipient": "Choose the pickup recipient.",
-      "pickupDelegate": "Enter the authorized recipient name."
+      "pickupDelegate": "Enter the authorized recipient name.",
+      "customerChoice": "Choose the contract customer or manual entry.",
+      "requisiteChoice": "Choose customer requisites or manual passport entry."
     },
     "oneVariant": "Only one document variant is available for this template.",
     "companyTitle": "Customer company details",
@@ -581,6 +583,31 @@
       "record": "Record #{id}",
       "loading": "Reading the record and downloading its attachments from Bitrix24…",
       "listLoading": "Loading records from Bitrix24…"
-    }
+    },
+    "customerData": {
+      "title": "Contract customer",
+      "help": "Choose a linked contact or enter customer details manually. The choice applies only to this contract.",
+      "manual": "Enter customer details manually",
+      "manualPassport": "Enter passport manually",
+      "contactFallback": "Contact #{id}",
+      "requisiteFallback": "Requisite #{id}",
+      "requisite": "Selected customer requisites",
+      "loading": "Reading contact and passport requisites…",
+      "reload": "Reload requisites",
+      "failed": "Could not read customer requisites. Retry or choose manual customer entry.",
+      "privacy": "Passport data is used for the current document and cleared from the form after generation. It is never written to Bitrix24.",
+      "status": {
+        "manual": "Enter customer and passport details manually.",
+        "missing": "No passport found in the contact requisites. Complete the missing fields manually.",
+        "unavailable": "Requisites are unavailable to this connection. Enter passport details manually.",
+        "choose_requisite": "This contact has multiple requisites. Choose one or enter the passport manually.",
+        "other_document": "The selected requisites contain another document type. Enter passport details manually.",
+        "complete": "Passport and registration address were read from the selected contact requisites. Review them.",
+        "incomplete": "Only part of the identity data was found. Complete missing passport fields manually."
+      },
+      "chooseTemplate": "Choose a contract template first. Individual contracts will show the customer selector and passport fields.",
+      "contactsIncomplete": "Some linked contacts could not be read. Choose an available customer or enter details manually."
+    },
+    "customerChanged": "Customer requisites changed. Reload and review the contract again."
   }
 }

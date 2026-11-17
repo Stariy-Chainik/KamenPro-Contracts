@@ -49,7 +49,7 @@ django.setup()
 from bitrix_auth.models import Bitrix24Account
 from b24pysdk import Config
 Config().configure(log_level=logging.CRITICAL)
-if p["method"] not in {"crm.item.get", "crm.item.list", "crm.item.fields", "crm.status.list", "crm.contact.get"}:
+if p["method"] not in {"crm.item.get", "crm.item.list", "crm.item.fields", "crm.status.list", "crm.contact.get", "crm.requisite.list", "crm.address.list"}:
     raise ValueError("Write methods are forbidden")
 try:
     account = Bitrix24Account.objects.get(domain=p["domain"], b24_user_id=p["user_id"], status="active")

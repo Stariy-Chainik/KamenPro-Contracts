@@ -18,6 +18,8 @@ from .catalog import Catalog, ContractError
 from .engine import build_archive, validate
 from .files import MAX_PAGES, MAX_TOTAL_BYTES, download, materialize, preview
 from .reader import CardReader
+from . import customer
+from .definitions import definition
 
 
 def contracts_access(view):
@@ -71,8 +73,24 @@ def card(request, item_id):
     data, _ = CardReader(request.bitrix24_account).load(item_id)
     data.update(Catalog().public(data["material_code"]))
     data["max_days"] = ""  # Set from the manager's chosen template, never card title.
-    data["passport_pending"] = True
+    data["passport_pending"] = False
     return no_store(JsonResponse(data))
+
+
+@xframe_options_exempt
+@csrf_exempt
+@require_POST
+@contracts_access
+def customer_details(request, item_id):
+    if len(request.body) > 2048:
+        raise ContractError("Некорректный запрос заказчика")
+    supplied = json.loads(request.body)
+    reader = CardReader(request.bitrix24_account)
+    data, _ = reader.load(item_id)
+    if supplied.get("revision") != data["revision"]:
+        raise ContractError("Карточка изменилась. Загрузите её заново.", 409, code="card_changed")
+    result = customer.load(reader, item_id, supplied.get("contact_id"), supplied.get("requisite_id", 0))
+    return no_store(JsonResponse(result))
 
 
 @xframe_options_exempt
@@ -111,9 +129,11 @@ def generate(request, item_id):
             409,
             code="card_changed",
         )
-    # The passport workflow is pending approval. Only trial documents are produced.
-    values = {**supplied, "passport_pending": True}
-    validate(values, passport_pending=True)
+    passport_pending = definition(supplied.get("template"))["customer_type"] == "company"
+    if not passport_pending:
+        customer.check_selection(CardReader(request.bitrix24_account), item_id, supplied)
+    values = {**supplied, "passport_pending": passport_pending}
+    validate(values, passport_pending=passport_pending)
     ids = supplied.get("attachment_ids")
     if not isinstance(ids, list) or not ids or len(ids) > 30 or len(set(ids)) != len(ids):
         raise ContractError("Выберите приложения без повторов, не более 30 файлов")
@@ -143,7 +163,7 @@ def generate(request, item_id):
             paths.extend(materialize(raw, Path(tmp), f"attachment-{index}"))
             if len(paths) > MAX_PAGES:
                 raise ContractError("В приложениях допускается не более 40 страниц")
-        archive = build_archive(template, values, paths, passport_pending=True)
+        archive = build_archive(template, values, paths, passport_pending=passport_pending)
     logger.info(
         "Contract generated for local download",
         context={

@@ -10,8 +10,9 @@ from django.core.cache import cache
 from .catalog import ContractError
 from .engine import payment_from_fields
 from .materials import material_code, reference_label
+from .customer import context as customer_context, contact_ids
 
-READ_METHODS = frozenset({"crm.item.get", "crm.item.list", "crm.item.fields", "crm.status.list", "crm.contact.get"})
+READ_METHODS = frozenset({"crm.item.get", "crm.item.list", "crm.item.fields", "crm.status.list", "crm.contact.get", "crm.requisite.list", "crm.address.list"})
 LABELS = {
     "number": ("Номер договора",),
     "amount": ("Стоимость договора",),
@@ -204,22 +205,7 @@ class CardReader:
             return label
 
         contact_value = raw("customer")
-        # Linked CRM fields can return a number, [number], or a C_123 reference.
-        if isinstance(contact_value, list):
-            contact_value = contact_value[0] if len(contact_value) == 1 else ""
-        contact_id = re.fullmatch(r"(?:C_)?([1-9]\d*)", str(contact_value))
-        contact = self.call("crm.contact.get", {"id": int(contact_id[1])}) if contact_id else {}
-
-        def first_contact_value(key):
-            values = contact.get(key) or []
-            for entry in values:
-                value = str(entry.get("VALUE", "")).strip()
-                # Messenger pseudo-addresses are not the customer's email address.
-                if key == "EMAIL" and value.casefold().endswith(".wazzup"):
-                    continue
-                if value:
-                    return value
-            return ""
+        contacts, default_contact, person, contacts_incomplete = customer_context(self, item, contact_value)
 
         try:
             category = int(item.get("categoryId", 0))
@@ -243,11 +229,10 @@ class CardReader:
             "source_id": identifier,
             "number": text("number"),
             "date": "",
-            "customer": " ".join(
-                str(contact.get(key, "") or "") for key in ("LAST_NAME", "NAME", "SECOND_NAME")
-            ).strip(),
-            "phone": first_contact_value("PHONE"),
-            "email": first_contact_value("EMAIL"),
+            **person,
+            "contacts": contacts,
+            "default_contact_id": default_contact,
+            "contacts_incomplete": contacts_incomplete,
             "address": text("address").split("|;|", 1)[0].strip(),
             "amount": text("amount"),
             "min_days": text("min_days") or "",
@@ -260,7 +245,7 @@ class CardReader:
             "material_status": material_status,
             "stage": stage_name,
             "eligible": normalize(stage_name) == normalize(settings.CONTRACTS_STAGE_NAME),
-            "passport_pending": True,
+            "passport_pending": False,
             "field_warnings": sorted(self.warnings),
             "lookup_warnings": lookup_warnings,
         }
@@ -292,9 +277,14 @@ class CardReader:
         card["attachments"] = [
             {k: v for k, v in asset.items() if k != "url"} for asset in assets.values()
         ]
+        # Customer identity has its own revision, checked before generation.
+        # A temporary contact-read error must not look like a CRM card edit.
         revision_data = {
-            **card,
-            "contact_id": str(contact_value),
+            **{key: value for key, value in card.items() if key not in {
+                "customer", "phone", "email", "contacts", "contacts_incomplete", "default_contact_id",
+            }},
+            "contact_id": sorted(str(v) for v in contact_value) if isinstance(contact_value, list) else str(contact_value),
+            "linked_contacts": contact_ids(item, contact_value)[0],
             "updated": item.get("updatedTime", ""),
         }
         card["revision"] = hashlib.sha256(

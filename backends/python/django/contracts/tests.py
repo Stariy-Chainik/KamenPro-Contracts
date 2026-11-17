@@ -93,6 +93,10 @@ def form():
         "template_confirmed": True,
         "attachments_confirmed": True,
         "product": "other",
+        "passport": "0000 000000",
+        "issued_by": "Тестовый орган выдачи",
+        "issued_date": "2020-01-02",
+        "registration": "Тестовый адрес регистрации",
     }
 
 
@@ -132,7 +136,7 @@ class ReaderTests(SimpleTestCase):
     def test_draft_is_excluded(self):
         self.item["UF_draft"] = [{"id": 999, "urlMachine": "https://test.bitrix24.ru/draft"}]
         card, assets = CardReader(self.account).load(15095)
-        self.assertNotIn("999", json.dumps(card))
+        self.assertNotIn("UF_draft:999", [asset["id"] for asset in card["attachments"]])
         self.assertEqual(len(assets), 1)
 
     def list_fixture(self, rows):
@@ -189,12 +193,13 @@ class ReaderTests(SimpleTestCase):
                 CardReader(self.account).list_cards(category, before)
         self.account.call_method.assert_not_called()
 
-    def test_no_fallback_to_another_contact(self):
+    def test_sole_linked_contact_is_offered_when_contract_contact_is_empty(self):
         del self.item["UF_customer"]
         self.item["contactId"] = 321
         card, _ = CardReader(self.account).load(15095)
-        self.assertEqual(card["customer"], "")
-        self.assertFalse(
+        self.assertEqual(card["customer"], "Тестовый Клиент")
+        self.assertEqual(card["default_contact_id"], 321)
+        self.assertTrue(
             any(
                 call.args[0] == "crm.contact.get"
                 for call in self.account.call_method.call_args_list
@@ -376,23 +381,59 @@ class ViewsTests(SimpleTestCase):
 
     def test_no_token_or_disabled_module_does_not_read_crm(self):
         self.assertEqual(Client().get(self.url).status_code, 401)
+        self.assertEqual(Client().post(self.url + "/customer", "{}", content_type="application/json").status_code, 401)
         with override_settings(CONTRACTS_ENABLED=False):
             self.assertEqual(self.client.get(self.url).status_code, 503)
+            self.assertEqual(self.client.post(self.url + "/customer", "{}", content_type="application/json").status_code, 503)
         self.account.call_method.assert_not_called()
 
     def test_other_portal_is_forbidden(self):
         self.account.domain = "other.bitrix24.ru"
         self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.assertEqual(self.client.post(self.url + "/customer", "{}", content_type="application/json").status_code, 403)
         self.account.call_method.assert_not_called()
 
     def test_no_cache_and_only_neutral_catalog_in_response(self):
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Cache-Control"], "no-store")
-        self.assertTrue(response.json()["passport_pending"])
+        self.assertFalse(response.json()["passport_pending"])
         self.assertNotIn("SECRET", response.content.decode())
         self.assertNotIn("variants", response.json()["templates"][0])
         self.assertNotIn("sources", response.json()["templates"][0])
+
+    def test_customer_details_are_contact_bound_and_not_cached(self):
+        revision = self.client.get(self.url).json()["revision"]
+        response = self.client.post(self.url + "/customer", json.dumps({
+            "revision": revision, "contact_id": 17,
+        }), content_type="application/json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "no-store")
+        self.assertEqual(response.json()["contact_id"], 17)
+        self.assertEqual(response.json()["passport_status"], "unavailable")
+        response = self.client.post(self.url + "/customer", json.dumps({
+            "revision": revision, "contact_id": 999,
+        }), content_type="application/json")
+        self.assertEqual(response.status_code, 403)
+
+    def test_missing_passport_cannot_be_bypassed_by_pending_flag(self):
+        data = {**form(), "revision": self.client.get(self.url).json()["revision"],
+                "attachment_ids": ["UF_specifications:10"], "passport_pending": True}
+        for key in ("passport", "issued_by", "issued_date", "registration"):
+            data.pop(key)
+        with patch("contracts.views.build_archive") as build:
+            response = self.client.post(self.url + "/generate", json.dumps(data), content_type="application/json")
+        self.assertEqual(response.status_code, 400)
+        build.assert_not_called()
+
+    def test_stale_customer_requisites_block_document_generation(self):
+        data = {**form(), "revision": self.client.get(self.url).json()["revision"],
+                "contact_id": 17, "requisite_id": 0, "customer_revision": "stale"}
+        with patch("contracts.views.build_archive") as build:
+            response = self.client.post(self.url + "/generate", json.dumps(data), content_type="application/json")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["code"], "customer_changed")
+        build.assert_not_called()
 
     def test_other_file_id_is_rejected_before_download(self):
         with patch("contracts.views.download") as download:
@@ -417,7 +458,7 @@ class ViewsTests(SimpleTestCase):
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.json()["code"], "wrong_stage")
 
-    def test_generation_without_passport_or_executive_and_temporary_cleanup(self):
+    def test_generation_with_passport_without_executive_and_temporary_cleanup(self):
         data = {
             **form(),
             "revision": self.client.get(self.url).json()["revision"],
@@ -434,7 +475,7 @@ class ViewsTests(SimpleTestCase):
             )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Content-Type"], "application/zip")
-        self.assertTrue(build.call_args.kwargs["passport_pending"])
+        self.assertFalse(build.call_args.kwargs["passport_pending"])
         self.assertFalse(build.call_args.args[2][0].exists())
 
     def test_schemes_follow_approved_template_when_crm_material_is_unresolved(self):
@@ -512,6 +553,8 @@ class FilesAndEngineTests(SimpleTestCase):
             document.add_paragraph("{{ATTACHMENTS}}")
             document.save(root / "template.docx")
             data = form()
+            for field in ("passport", "issued_by", "issued_date", "registration"):
+                data.pop(field)
             build_docx(
                 root / "template.docx", data, [], root / "result.docx", passport_pending=True
             )
@@ -519,6 +562,22 @@ class FilesAndEngineTests(SimpleTestCase):
             self.assertIn("____________________", text)
             self.assertNotIn("{{", text)
             self.assertNotIn("passport", data)
+
+    def test_identity_fills_both_requisites_and_consent_without_changing_input(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            doc = Document()
+            for title in ("Реквизиты", "Согласие"):
+                doc.add_paragraph(title + " {{customer}} {{passport}} {{issued_by}} {{issued_date_display}} {{registration}}")
+            doc.add_paragraph("{{ATTACHMENTS}}")
+            doc.save(root / "template.docx")
+            data = form()
+            before = dict(data)
+            build_docx(root / "template.docx", data, [], root / "result.docx", passport_pending=False)
+            text = "\n".join(p.text for p in Document(root / "result.docx").paragraphs)
+            for value in (data["passport"], data["issued_by"], "02.01.2020", data["registration"]):
+                self.assertEqual(text.count(value), 2)
+            self.assertEqual(data, before)
 
     def test_pdf_pages_keep_order_without_ocr(self):
         import pypdfium2 as pdfium

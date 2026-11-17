@@ -95,6 +95,20 @@ class LiveServerTests(unittest.TestCase):
             self.assertEqual(self.server.config['fields']['source_id'], 23)
             self.assertTrue(Path(folder).is_dir())
 
+    def test_customer_response_is_not_persisted_in_local_config(self):
+        from urllib.error import HTTPError
+        self.server.live = SimpleNamespace()
+        self.server.config['fields'] = {'source_id': 23, 'revision': 'current'}
+        result = {'passport': 'TEST-ID-DATA', 'contact_id': 17}
+        with patch('backends.python.django.contracts.reader.CardReader'), patch('backends.python.django.contracts.customer.load', return_value=result):
+            with self.post('customer', {'revision': 'current', 'contact_id': 17}) as response:
+                self.assertEqual(json.load(response), result)
+                self.assertEqual(response.headers['Cache-Control'], 'no-store')
+            self.assertNotIn('TEST-ID-DATA', json.dumps(self.server.config))
+            with self.assertRaises(HTTPError) as err:
+                self.post('customer', {'revision': 'old', 'contact_id': 17})
+            self.assertEqual(err.exception.code, 409)
+
     def test_new_card_replaces_previous_attachments_and_keeps_original_bytes(self):
         from io import BytesIO
         from PIL import Image

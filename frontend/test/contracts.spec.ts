@@ -90,6 +90,13 @@ describe('contract readiness', () => {
   it('permits a trial without passport or final drawing', () => {
     expect(contractIssues(form, selection)).toEqual([])
   })
+  it('requires the chosen customer, requisites choice and complete passport for an individual', () => {
+    expect(contractIssues(form, { ...selection, passportPending: false, customerChosen: false, requisiteChosen: false }))
+      .toEqual(expect.arrayContaining(['customerChoice', 'requisiteChoice', 'passport']))
+    const complete = { ...form, passport: '0000 000000', issued_by: 'Test issuer', issued_date: '2020-01-02', registration: 'Test registration' }
+    expect(contractIssues(complete, { ...selection, passportPending: false, customerChosen: true, requisiteChosen: true })).toEqual([])
+    expect(contractIssues({ ...complete, issued_date: '2020-02-31' }, { ...selection, passportPending: false })).toContain('passport')
+  })
   it('names invalid dates, reversed deadlines and missing payment choices', () => {
     expect(contractIssues({ ...form, date: '2026-02-30', min_days: 20, max_days: 12, scheme: '', method: '' }, selection))
       .toEqual(expect.arrayContaining(['date', 'days', 'payment', 'method']))
@@ -102,6 +109,7 @@ describe('contract readiness', () => {
   it('maps only known server errors, including JSON returned as a blob', async () => {
     expect(await contractErrorKey({ data: new Blob([JSON.stringify({ code: 'card_changed' })]) })).toBe('cardChanged')
     expect(await contractErrorKey({ data: { code: 'wrong_stage' } })).toBe('stageChanged')
+    expect(await contractErrorKey({ data: { code: 'customer_changed' } })).toBe('customerChanged')
     expect(await contractErrorKey({ data: { code: 'SECRET_TOKEN', error: 'private data' } })).toBe('failed')
     expect(await contractErrorKey({ data: new Blob(['not JSON']) })).toBe('failed')
   })

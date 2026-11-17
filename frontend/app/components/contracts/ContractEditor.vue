@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ContractPicker from './ContractPicker.vue'
-import type { Attachment, ContractCard, ContractForm } from '~/utils/contracts'
+import type { Attachment, ContractCard, ContractForm, CustomerDetails } from '~/utils/contracts'
 import { balanceLabelKey, cardIdentifier, companyFields, contractErrorKey, contractIssues, paymentAmounts, recommendedTemplates, reconcileAttachments } from '~/utils/contracts'
 
 const props = defineProps<{ mode: 'local' | 'portal', itemId?: number }>()
@@ -34,6 +34,16 @@ const form = reactive<ContractForm>({
 })
 const allFields = ['number', 'date', 'customer', 'phone', 'email', 'address', 'amount', 'passport', 'issued_by', 'issued_date', 'registration'] as const
 const uploadedFiles = ref<Attachment[]>([])
+const selectedContact = ref('')
+const selectedRequisite = ref('')
+const customerRevision = ref('')
+const customerLoading = ref(false)
+const customerStatus = ref('')
+const customerError = ref('')
+const requisites = ref<CustomerDetails['requisites']>([])
+let customerSequence = 0
+const identityFields = ['passport', 'issued_by', 'issued_date', 'registration'] as const
+const personFields = ['customer', 'phone', 'email', ...identityFields] as const
 const chosenTemplate = computed(() => card.value?.templates?.find(item => item.id === template.value))
 const orderedTemplates = computed(() => recommendedTemplates(card.value?.templates ?? [], card.value?.material_code))
 const materialLabel = computed(() => card.value?.material || t(
@@ -43,18 +53,29 @@ const materialLabel = computed(() => card.value?.material || t(
 const recommendation = computed(() => t(orderedTemplates.value.some(item => item.recommended)
   ? 'contracts.recommendation' : 'contracts.noRecommendation', { material: materialLabel.value }))
 const isCompany = computed(() => chosenTemplate.value?.customer_type === 'company')
+const contactChoices = computed(() => [
+  ...(card.value?.contacts ?? []).map(item => ({ label: [item.name, item.phone].filter(Boolean).join(' · ') || t('contracts.customerData.contactFallback', { id: item.id }), value: String(item.id) })),
+  { label: t('contracts.customerData.manual'), value: 'manual' }
+])
+const requisiteChoices = computed(() => [
+  ...requisites.value.map(item => ({ label: item.name || t('contracts.customerData.requisiteFallback', { id: item.id }), value: String(item.id) })),
+  { label: t('contracts.customerData.manualPassport'), value: '0' }
+])
 const isPickup = computed(() => chosenTemplate.value?.kind === 'pickup')
 const fields = computed(() => allFields.filter(key => (!isCompany.value || key !== 'customer')
-  && (!card.value?.passport_pending || !['passport', 'issued_by', 'issued_date', 'registration'].includes(key))))
+  && (chosenTemplate.value || !(personFields as readonly string[]).includes(key))
+  && (!isCompany.value || !(identityFields as readonly string[]).includes(key))))
 const totals = computed(() => paymentAmounts(form.amount, form.scheme))
 const paymentStages = computed(() => totals.value.map((amount, index) => ({ amount, label: index === 2 ? t(balanceLabelKey(chosenTemplate.value, form.variant)) : t(`contracts.stage${index}`) })).filter(item => Number(item.amount) > 0))
 const issues = computed(() => contractIssues(form, {
   template: template.value, templateConfirmed: templateConfirmed.value,
   product: product.value, schemeId: selectedScheme.value,
   attachmentsConfirmed: confirmed.value, attachments: attachments.value,
-  passportPending: card.value?.passport_pending === true, templateMeta: chosenTemplate.value
+  passportPending: !chosenTemplate.value || isCompany.value, templateMeta: chosenTemplate.value,
+  customerChosen: !chosenTemplate.value || Boolean(selectedContact.value),
+  requisiteChosen: requisites.value.length < 2 || Boolean(selectedRequisite.value)
 }))
-const canGenerate = computed(() => loaded.value && issues.value.length === 0 && !busy.value
+const canGenerate = computed(() => loaded.value && issues.value.length === 0 && !busy.value && !customerLoading.value
   && (props.mode === 'local' || card.value?.eligible === true && Number(lookupId.value) === card.value.source_id))
 const librarySchemes = computed(() => {
   const material = card.value?.templates?.find(item => item.id === template.value)?.material || card.value?.material_code
@@ -96,6 +117,57 @@ watch([product, selectedScheme], () => {
   attachments.value = reconcileAttachments(attachments.value, card.value?.attachments ?? [], uploadedFiles.value, chosen)
   confirmed.value = false
   clearDownload()
+})
+function clearIdentity() {
+  for (const key of identityFields) form[key] = ''
+}
+function resetCustomer() {
+  for (const key of personFields) form[key] = ''
+  customerRevision.value = ''
+  selectedRequisite.value = ''
+  customerStatus.value = ''
+  customerError.value = ''
+  confirmed.value = false
+  clearDownload()
+}
+async function loadCustomer(requisiteId = 0, manualRequisite = false) {
+  const contactId = cardIdentifier(selectedContact.value)
+  if (!contactId || !card.value || customerLoading.value) return
+  const sequence = ++customerSequence
+  resetCustomer()
+  customerLoading.value = true
+  try {
+    const details = await request<CustomerDetails>('customer', {
+      revision: card.value.revision, contact_id: contactId, requisite_id: requisiteId
+    })
+    if (sequence !== customerSequence) return
+    for (const key of personFields) form[key] = details[key]
+    requisites.value = details.requisites
+    selectedRequisite.value = details.requisite_id ? String(details.requisite_id) : manualRequisite || details.requisites.length < 2 ? '0' : ''
+    customerRevision.value = details.customer_revision
+    customerStatus.value = details.passport_status
+  } catch {
+    if (sequence === customerSequence) customerError.value = t('contracts.customerData.failed')
+  } finally {
+    if (sequence === customerSequence) customerLoading.value = false
+  }
+}
+function changeRequisite(value: unknown) {
+  selectedRequisite.value = String(value)
+  void loadCustomer(Number(value), value === '0')
+}
+watch([selectedContact, () => chosenTemplate.value?.customer_type], () => {
+  customerSequence++
+  customerLoading.value = false
+  requisites.value = []
+  if (isCompany.value || !chosenTemplate.value) {
+    clearIdentity()
+    customerRevision.value = ''
+    return
+  }
+  resetCustomer()
+  if (selectedContact.value === 'manual') customerStatus.value = 'manual'
+  else if (selectedContact.value) void loadCustomer()
 })
 async function request<T>(path: string, body?: Record<string, unknown>): Promise<T> {
   if (props.mode === 'local') return await api.localContractCall<T>(path, body)
@@ -146,12 +218,15 @@ async function generate() {
     const blob = await request<Blob>('generate', {
       revision: card.value?.revision,
       ...form, amount: form.amount.replace(/\s/g, ''),
+      contact_id: isCompany.value ? 0 : cardIdentifier(selectedContact.value) ?? 0,
+      requisite_id: isCompany.value ? 0 : Number(selectedRequisite.value) || 0,
+      customer_revision: isCompany.value ? '' : customerRevision.value,
       template: template.value, template_confirmed: templateConfirmed.value,
       product: product.value, scheme_id: product.value === 'window' ? selectedScheme.value : '',
       attachment_ids: attachments.value.filter(item => item.included).map(item => item.id),
       attachments_confirmed: confirmed.value
     })
-    // This block is deferred; clear any retained manual fields after generation.
+    // Clear identity data after generation; the downloaded contract is the output.
     form.passport = ''
     form.issued_by = ''
     form.issued_date = ''
@@ -178,7 +253,15 @@ async function loadCard(fromLive = false) {
     if (item.preview) URL.revokeObjectURL(item.preview)
   }
   for (const item of uploadedFiles.value) if (item.preview) URL.revokeObjectURL(item.preview)
+  clearIdentity()
   card.value = undefined
+  customerSequence++
+  customerLoading.value = false
+  selectedContact.value = ''
+  requisites.value = []
+  customerRevision.value = ''
+  customerError.value = ''
+  customerStatus.value = ''
   uploadedFiles.value = []
   attachments.value = []
   template.value = ''
@@ -190,6 +273,8 @@ async function loadCard(fromLive = false) {
     if (fromLive) await request('load', { id: cardIdentifier(lookupId.value) })
     card.value = await request<ContractCard>('card')
     lookupId.value = String(card.value.source_id)
+    selectedContact.value = card.value.default_contact_id ? String(card.value.default_contact_id)
+      : card.value.contacts?.length ? '' : 'manual'
     for (const key of ['number', 'customer', 'phone', 'email', 'address', 'amount', 'scheme', 'method'] as const) {
       Object.assign(form, { [key]: card.value[key] })
     }
@@ -239,6 +324,8 @@ onMounted(async () => {
   }
 })
 onUnmounted(() => {
+  customerSequence++
+  clearIdentity()
   if (b24Helper.value) destroyB24Helper()
   clearDownload()
   for (const item of [...(card.value?.attachments ?? []), ...(card.value?.schemes ?? []), ...uploadedFiles.value]) {
@@ -290,10 +377,24 @@ onUnmounted(() => {
           </B24Card>
           <B24Card>
             <template #header><h2 class="text-lg font-semibold">{{ t('contracts.data') }}</h2></template>
-            <B24Alert v-if="card?.passport_pending" :title="t('contracts.passportPending')" color="air-secondary" class="mb-4" />
+            <B24Alert v-if="!chosenTemplate" :title="t('contracts.customerData.chooseTemplate')" color="air-secondary" class="mb-4" />
+            <template v-if="chosenTemplate && !isCompany">
+              <B24Alert v-if="card?.contacts_incomplete" :title="t('contracts.customerData.contactsIncomplete')" color="air-secondary" class="mb-4" />
+              <B24FormField :label="t('contracts.customerData.title')" :help="t('contracts.customerData.help')" required class="mb-4">
+                <B24Select v-model="selectedContact" :items="contactChoices" :placeholder="t('contracts.choose')" :disabled="customerLoading" class="w-full" />
+              </B24FormField>
+              <B24FormField v-if="requisites.length > 1" :label="t('contracts.customerData.requisite')" required class="mb-4">
+                <B24Select :model-value="selectedRequisite" :items="requisiteChoices" :placeholder="t('contracts.choose')" :disabled="customerLoading" class="w-full" @update:model-value="changeRequisite" />
+              </B24FormField>
+              <B24Alert v-if="customerLoading" :title="t('contracts.customerData.loading')" class="mb-4" />
+              <B24Alert v-else-if="customerError" :title="customerError" color="air-primary-alert" class="mb-4" />
+              <B24Alert v-else-if="customerStatus" :title="t(`contracts.customerData.status.${customerStatus}`)" color="air-secondary" class="mb-4" />
+              <p class="mb-4 text-sm">{{ t('contracts.customerData.privacy') }}</p>
+              <B24Button v-if="cardIdentifier(selectedContact) && chosenTemplate" :label="t('contracts.customerData.reload')" color="air-secondary" :disabled="customerLoading" class="mb-4" @click="loadCustomer(Number(selectedRequisite) || 0, selectedRequisite === '0')" />
+            </template>
             <div class="grid gap-4 md:grid-cols-2">
               <B24FormField v-for="key in fields" :key="key" :label="t(`contracts.fields.${key}`)" :required="key !== 'email'">
-                <B24Input v-model="form[key]" :type="key === 'date' || key === 'issued_date' ? 'date' : 'text'" :autocomplete="key.startsWith('issued') || key === 'passport' || key === 'registration' ? 'off' : undefined" class="w-full" />
+                <B24Input v-model="form[key]" :disabled="customerLoading && (personFields as readonly string[]).includes(key)" :type="key === 'date' || key === 'issued_date' ? 'date' : 'text'" :autocomplete="key.startsWith('issued') || key === 'passport' || key === 'registration' ? 'off' : undefined" class="w-full" />
               </B24FormField>
               <B24FormField :label="t('contracts.minDays')"><B24InputNumber v-model="form.min_days" :min="1" :max="365" /></B24FormField>
               <B24FormField :label="t('contracts.maxDays')" :help="t('contracts.maxDaysHelp')"><B24InputNumber v-model="form.max_days" :min="form.min_days" :max="365" /></B24FormField>

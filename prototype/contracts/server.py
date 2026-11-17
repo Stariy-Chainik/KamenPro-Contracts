@@ -148,7 +148,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/local-contracts/card':
             card = dict(self.server.config['fields'])
             card['scheme'] = payment_from_fields(card)
-            card['passport_pending'] = True
+            card['passport_pending'] = False
+            card.setdefault('contacts', [])
+            card.setdefault('default_contact_id', None)
             card['material_code'] = material_code(card.get('material', ''))
             card.setdefault('material_status', 'resolved' if card.get('material') else 'unresolved' if 'material' in card.get('lookup_warnings', []) else 'empty')
             card['templates'] = [public_definition(definition(entry['id']), entry['variants'], card['material_code']) for entry in self.server.catalog['templates'] if entry['variants']]
@@ -189,6 +191,24 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {'token': self.server.token()})
             return
         if not self.authenticated():
+            return
+        if path == '/local-contracts/customer':
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= 2048:
+                    raise ValueError()
+                supplied = json.loads(self.rfile.read(size))
+                if not self.server.live or supplied.get('revision') != self.server.config['fields'].get('revision'):
+                    raise ContractError('Сначала загрузите выбранную карточку', 409, code='card_changed')
+                from backends.python.django.contracts.reader import CardReader
+                from backends.python.django.contracts import customer
+                result = customer.load(CardReader(self.server.live), self.server.config['fields']['source_id'],
+                                       supplied.get('contact_id'), supplied.get('requisite_id', 0))
+                self.send(200, result)
+            except ContractError as exc:
+                self.send(exc.status, {'error': str(exc), 'code': exc.code or 'customer_failed'})
+            except Exception:
+                self.send(400, {'error': 'Не удалось прочитать реквизиты заказчика'})
             return
         if path == '/local-contracts/load':
             try:
@@ -251,6 +271,11 @@ class Handler(BaseHTTPRequestHandler):
             if not entry:
                 raise ValueError('Выбранный шаблон недоступен')
             selected_definition = definition(entry['id'])
+            passport_pending = selected_definition['customer_type'] == 'company'
+            if self.server.live and not passport_pending:
+                from backends.python.django.contracts import customer
+                from backends.python.django.contracts.reader import CardReader
+                customer.check_selection(CardReader(self.server.live), self.server.config['fields']['source_id'], data)
             selected_schemes = set(ids) & self.server.scheme_ids
             if data.get('product') == 'window':
                 if not data.get('scheme_id') or selected_schemes != {data['scheme_id']}:
@@ -268,8 +293,10 @@ class Handler(BaseHTTPRequestHandler):
             template = (self.server.private / entry['variants'][variant]).resolve()
             if not template.is_relative_to(self.server.private):
                 raise ValueError('Шаблон недоступен')
-            result = build_archive(template, data, [self.server.assets[key] for key in ids], passport_pending=True)
+            result = build_archive(template, data, [self.server.assets[key] for key in ids], passport_pending=passport_pending)
             self.send(200, result, 'application/zip')
+        except ContractError as exc:
+            self.send(exc.status, {'error': str(exc), 'code': exc.code or 'customer_failed'})
         except (ValueError, KeyError, TypeError):
             self.send(400, {'error': 'Проверьте обязательные поля, даты, оплату и выбранные приложения'})
         except Exception:

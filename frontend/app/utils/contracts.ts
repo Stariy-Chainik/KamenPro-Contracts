@@ -1,6 +1,13 @@
 export type Attachment = { id: string, name: string, role?: string, material?: string, preview?: string, previewUnavailable?: boolean }
 export type ContractListItem = { id: number, title: string, number: string, amount: string, material: string }
 export type ContractList = { items: ContractListItem[], next_before: number | null, stage: string }
+export type ContractContact = { id: number, name: string, phone: string }
+export type CustomerDetails = {
+  contact_id: number, requisite_id: number, customer_revision: string,
+  customer: string, phone: string, email: string,
+  passport: string, issued_by: string, issued_date: string, registration: string,
+  requisites: { id: number, name: string }[], passport_status: string
+}
 export function cardIdentifier(value: string): number | null {
   const text = value.trim()
   const identifier = Number(text)
@@ -15,6 +22,9 @@ export type ContractTemplate = {
 export const companyFields = ['company_name', 'company_ogrn', 'company_inn', 'company_kpp', 'company_address', 'company_director', 'company_director_genitive', 'company_bank', 'company_account', 'company_bik', 'company_corr_account'] as const
 export type CompanyField = typeof companyFields[number]
 export type ContractCard = {
+  contacts?: ContractContact[]
+  contacts_incomplete?: boolean
+  default_contact_id?: number | null
   read_at?: string
   revision?: string
   eligible?: boolean
@@ -105,6 +115,7 @@ export function contractIssues(form: ContractForm, selection: {
   template: string, templateConfirmed: boolean, product: string, schemeId: string,
   attachmentsConfirmed: boolean, attachments: SelectedAttachment[], passportPending: boolean,
   templateMeta?: ContractTemplate
+  customerChosen?: boolean, requisiteChosen?: boolean
 }): string[] {
   const issues: string[] = []
   const meta = selection.templateMeta
@@ -141,7 +152,9 @@ export function contractIssues(form: ContractForm, selection: {
   if (!included.length) issues.push('attachments')
   if (included.some(item => item.previewUnavailable)) issues.push('preview')
   if (!selection.attachmentsConfirmed) issues.push('orderApproval')
-  if (!selection.passportPending && (!form.passport.trim() || !form.issued_by.trim()
+  if (meta?.customer_type !== 'company' && selection.customerChosen === false) issues.push('customerChoice')
+  if (meta?.customer_type !== 'company' && selection.requisiteChosen === false) issues.push('requisiteChoice')
+  if (meta?.customer_type !== 'company' && !selection.passportPending && (!form.passport.trim() || !form.issued_by.trim()
     || !validDate(form.issued_date) || !form.registration.trim())) issues.push('passport')
   return issues
 }
@@ -153,5 +166,5 @@ export async function contractErrorKey(error: unknown): Promise<string> {
     if (data instanceof Blob) data = JSON.parse(await data.text())
   } catch { return 'failed' }
   if (!data || typeof data !== 'object' || !('code' in data)) return 'failed'
-  return ({ card_changed: 'cardChanged', wrong_stage: 'stageChanged' } as Record<string, string>)[String(data.code)] ?? 'failed'
+  return ({ card_changed: 'cardChanged', customer_changed: 'customerChanged', wrong_stage: 'stageChanged' } as Record<string, string>)[String(data.code)] ?? 'failed'
 }
