@@ -11,11 +11,12 @@ from PIL import Image
 from pathlib import Path
 import secrets
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from .engine import build_archive, payment_from_fields
 from backends.python.django.contracts.definitions import definition, public_definition
 from backends.python.django.contracts.materials import material_code
+from backends.python.django.contracts.catalog import ContractError
 
 
 def encode(value):
@@ -23,7 +24,7 @@ def encode(value):
 
 
 class LocalServer(HTTPServer):
-    def __init__(self, address, private_dir, origin):
+    def __init__(self, address, private_dir, origin, live=None):
         super().__init__(address, Handler)
         self.private = private_dir.resolve()
         self.origin = origin
@@ -37,9 +38,60 @@ class LocalServer(HTTPServer):
         self.assets.update(self.library)
         self.executive_ids = {key for key, path in self.assets.items() if path.name in self.config.get('executive_attachment_names', [])}
         self.uploads = tempfile.TemporaryDirectory(prefix='kamenpro-executive-')
+        self.live = live
+        self.live_files = None
+        self.asset_names = {}
+        self.read_at = self.config.get('read_at', '')
+
+    def load_live_card(self, identifier):
+        from backends.python.django.contracts.catalog import ContractError
+        from backends.python.django.contracts.files import MAX_TOTAL_BYTES, MAX_PAGES, download, materialize
+        from backends.python.django.contracts.reader import CardReader
+        if not self.live:
+            raise ContractError('Чтение Битрикса не подключено. Доступен сохранённый пример.', 503)
+        reader = CardReader(self.live)
+        card, remote_assets = reader.load(identifier)
+        folder = tempfile.TemporaryDirectory(prefix='kamenpro-card-')
+        assets, names, executives = {}, {}, set()
+        total = 0
+        try:
+            for index, asset in enumerate(remote_assets.values()):
+                raw = self.live.download(asset['url']) if hasattr(self.live, 'download') else download(asset['url'], self.live.domain)
+                total += len(raw)
+                if total > MAX_TOTAL_BYTES:
+                    raise ContractError('Общий размер приложений превышает 60 МБ')
+                pages = materialize(raw, Path(folder.name), f'file-{index}')
+                for page_index, path in enumerate(pages):
+                    key = f'card-{identifier}-{index}-{page_index}'
+                    assets[key] = path
+                    names[key] = asset['name'] + (f' · {page_index + 1}' if len(pages) > 1 else '')
+                    if asset['role'] == 'executive':
+                        executives.add(key)
+                if len(assets) > MAX_PAGES:
+                    raise ContractError('В договор допускается не больше 40 страниц приложений')
+            recheck, _ = CardReader(self.live).load(identifier)
+            if card['revision'] != recheck['revision']:
+                raise ContractError('Карточка изменилась во время загрузки. Загрузите её ещё раз.', 409)
+        except Exception:
+            folder.cleanup()
+            raise
+        # Replace the loaded card only after every read/download succeeds.
+        if self.live_files:
+            self.live_files.cleanup()
+        self.uploads.cleanup()
+        self.uploads = tempfile.TemporaryDirectory(prefix='kamenpro-executive-')
+        self.live_files = folder
+        self.assets = {**assets, **self.library}
+        self.asset_names = names
+        self.executive_ids = executives
+        self.scheme_ids = set(self.library)
+        self.config = {'fields': {k: v for k, v in card.items() if k != 'attachments'}}
+        self.read_at = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
 
     def server_close(self):
         self.uploads.cleanup()
+        if self.live_files:
+            self.live_files.cleanup()
         super().server_close()
 
     def token(self):
@@ -100,9 +152,25 @@ class Handler(BaseHTTPRequestHandler):
             card['material_code'] = material_code(card.get('material', ''))
             card.setdefault('material_status', 'resolved' if card.get('material') else 'unresolved' if 'material' in card.get('lookup_warnings', []) else 'empty')
             card['templates'] = [public_definition(definition(entry['id']), entry['variants'], card['material_code']) for entry in self.server.catalog['templates'] if entry['variants']]
-            card['attachments'] = [{'id': key, 'name': value.name, 'role': 'scheme' if key in self.server.scheme_ids else 'executive' if key in self.server.executive_ids else 'attachment'} for key, value in self.server.assets.items() if key not in self.server.library]
+            card['attachments'] = [{'id': key, 'name': self.server.asset_names.get(key, value.name), 'role': 'scheme' if key in self.server.scheme_ids else 'executive' if key in self.server.executive_ids else 'attachment'} for key, value in self.server.assets.items() if key not in self.server.library]
             card['schemes'] = [{'id': key, 'name': value.name, 'role': 'scheme', 'material': 'acrylic' if 'Акрил' in value.name else 'quartz'} for key, value in self.server.library.items()]
+            card['read_at'] = self.server.read_at
             self.send(200, card)
+        elif path == '/local-contracts/status':
+            self.send(200, {'live': self.server.live is not None})
+        elif path == '/local-contracts/cards':
+            try:
+                if not self.server.live:
+                    self.send(503, {'error': 'Чтение Битрикса не подключено'})
+                    return
+                from backends.python.django.contracts.reader import CardReader
+                query = parse_qs(urlsplit(self.path).query)
+                before = query.get('before', [None])[0]
+                before = int(before) if before is not None else None
+                result = CardReader(self.server.live).list_cards(self.server.live.category_id, before)
+                self.send(200, result)
+            except Exception:
+                self.send(400, {'error': 'Не удалось загрузить список. Проверьте подключение и повторите.'})
         elif path.startswith('/local-contracts/assets/'):
             asset = self.server.assets.get(path.rsplit('/', 1)[-1])
             if not asset or not asset.is_file():
@@ -121,6 +189,21 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {'token': self.server.token()})
             return
         if not self.authenticated():
+            return
+        if path == '/local-contracts/load':
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 0 < size <= 128:
+                    raise ValueError()
+                identifier = json.loads(self.rfile.read(size))['id']
+                if type(identifier) is not int or not 0 < identifier <= 2147483647:
+                    raise ValueError()
+                self.server.load_live_card(identifier)
+                self.send(200, {'loaded': identifier})
+            except ContractError as exc:
+                self.send(exc.status, {'error': str(exc)})
+            except Exception:
+                self.send(400, {'error': 'Карточка или её файлы недоступны. Проверьте ID и повторите загрузку.'})
             return
         if path == '/local-contracts/executive':
             try:
@@ -151,6 +234,14 @@ class Handler(BaseHTTPRequestHandler):
             if size <= 0 or size > 32768:
                 raise ValueError('Некорректный размер запроса')
             data = json.loads(self.rfile.read(size))
+            if self.server.live and data.get('revision') != self.server.config['fields'].get('revision'):
+                raise ValueError('Сначала загрузите выбранную карточку')
+            if self.server.live_files:
+                from backends.python.django.contracts.reader import CardReader
+                current, _ = CardReader(self.server.live).load(self.server.config['fields']['source_id'])
+                if current['revision'] != data.get('revision'):
+                    self.send(409, {'code': 'stale_card', 'error': 'Карточка изменилась. Загрузите её заново.'})
+                    return
             ids = data.get('attachment_ids')
             if not isinstance(ids, list) or not ids or len(ids) != len(set(ids)):
                 raise ValueError('Выберите приложения без повторов')
@@ -190,8 +281,13 @@ def main():
     parser.add_argument('--private-dir', type=Path, default=Path('.local-contracts'))
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--origin', default='http://127.0.0.1:3020')
+    parser.add_argument('--read-config', type=Path, help='Private configuration of the existing read-only connection')
     args = parser.parse_args()
-    server = LocalServer(('127.0.0.1', args.port), args.private_dir, args.origin)
+    live = None
+    if args.read_config:
+        from .live import configure
+        live = configure(args.read_config)
+    server = LocalServer(('127.0.0.1', args.port), args.private_dir, args.origin, live=live)
     print(f'Local contract worker: 127.0.0.1:{args.port}', flush=True)
     try:
         server.serve_forever()

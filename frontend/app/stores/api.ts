@@ -236,6 +236,8 @@ export const useApiStore = defineStore(
         method: body ? 'POST' : 'GET',
         headers: { Authorization: `Bearer ${localContractToken}` },
         ...(body ? { body } : {}),
+        timeout: path === 'load' ? 240000 : path === 'generate' ? 180000 : 90000,
+        retry: 0,
         ...(path === 'generate' || path.startsWith('assets/') ? { responseType: 'blob' as const } : {})
       }) as T
     }

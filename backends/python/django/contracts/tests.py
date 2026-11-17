@@ -135,6 +135,60 @@ class ReaderTests(SimpleTestCase):
         self.assertNotIn("999", json.dumps(card))
         self.assertEqual(len(assets), 1)
 
+    def list_fixture(self, rows):
+        original = self.account.call_method.side_effect
+        self.account.call_method.side_effect = lambda method, params: (
+            {"result": {"items": rows}} if method == "crm.item.list" else original(method, params)
+        )
+
+    def test_list_filters_pipeline_stage_and_does_not_read_contacts_or_files(self):
+        self.list_fixture([{**self.item, "id": 15095}])
+        result = CardReader(self.account).list_cards(13)
+        self.assertEqual(result["items"][0]["id"], 15095)
+        self.assertEqual(result["items"][0]["amount"], "71500.00")
+        calls = self.account.call_method.call_args_list
+        params = next(c.args[1] for c in calls if c.args[0] == "crm.item.list")
+        self.assertEqual(params["filter"], {"=categoryId": 13, "=stageId": self.item["stageId"]})
+        self.assertEqual(params["entityTypeId"], 1038)
+        self.assertNotIn("UF_customer", params["select"])
+        self.assertNotIn("UF_specifications", params["select"])
+        self.assertFalse(any(c.args[0] == "crm.contact.get" for c in calls))
+        self.assertNotIn("SECRET", json.dumps(result))
+
+    def test_list_refuses_out_of_stage_rows(self):
+        self.list_fixture([{**self.item, "id": 3, "stageId": "OTHER"}])
+        with self.assertRaises(ContractError):
+            CardReader(self.account).list_cards(13)
+
+    def test_list_selects_standard_rest_field_names_from_metadata(self):
+        default_fields = {key: value for key, value in FIELDS.items() if key != "UF_number"}
+        default_fields["ufNumber"] = {**FIELDS["UF_number"], "upperName": "UF_number"}
+        row = {**self.item, "id": 15, "ufNumber": self.item["UF_number"]}
+        del row["UF_number"]
+        self.list_fixture([row])
+        reader = CardReader(self.account)
+        with patch.object(reader, "schema", side_effect=lambda original=True: FIELDS if original else default_fields):
+            result = reader.list_cards(13)
+        self.assertEqual(result["items"][0]["number"], self.item["UF_number"])
+        params = self.account.call_method.call_args.args[1]
+        self.assertIn("ufNumber", params["select"])
+        self.assertNotIn("UF_number", params["select"])
+        self.assertNotIn("useOriginalUfNames", params)
+
+    def test_list_keyset_pagination_and_empty_page(self):
+        self.list_fixture([{**self.item, "id": i} for i in range(100, 50, -1)])
+        self.assertEqual(CardReader(self.account).list_cards(13, 101)["next_before"], 51)
+        params = self.account.call_method.call_args.args[1]
+        self.assertEqual(params["filter"]["<id"], 101)
+        self.list_fixture([])
+        self.assertEqual(CardReader(self.account).list_cards(13, 51)["items"], [])
+
+    def test_invalid_list_parameters_never_reach_bitrix(self):
+        for category, before in ((-1, None), (True, None), (13, 0), (13, "50")):
+            with self.assertRaises(ContractError):
+                CardReader(self.account).list_cards(category, before)
+        self.account.call_method.assert_not_called()
+
     def test_no_fallback_to_another_contact(self):
         del self.item["UF_customer"]
         self.item["contactId"] = 321

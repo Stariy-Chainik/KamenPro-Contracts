@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { Attachment, ContractForm, ContractTemplate, SelectedAttachment } from '../app/utils/contracts'
-import { balanceLabelKey, companyFields, contractErrorKey, contractIssues, paymentAmounts, recommendedTemplates, reconcileAttachments } from '../app/utils/contracts'
+import { balanceLabelKey, cardIdentifier, companyFields, contractErrorKey, contractIssues, paymentAmounts, recommendedTemplates, reconcileAttachments } from '../app/utils/contracts'
+
+describe('sales record identifier', () => {
+  it('accepts an internal ID and rejects contract numbers and unsafe values', () => {
+    expect(cardIdentifier(' 15095 ')).toBe(15095)
+    for (const value of ['', '0', '-1', '1.5', '2867-26сп', '1e4', '2147483648', '015095']) {
+      expect(cardIdentifier(value)).toBeNull()
+    }
+  })
+})
 
 describe('contract payment preview', () => {
   it('shows all payment stages and keeps kopecks', () => {

@@ -11,7 +11,7 @@ from .catalog import ContractError
 from .engine import payment_from_fields
 from .materials import material_code, reference_label
 
-READ_METHODS = frozenset({"crm.item.get", "crm.item.fields", "crm.status.list", "crm.contact.get"})
+READ_METHODS = frozenset({"crm.item.get", "crm.item.list", "crm.item.fields", "crm.status.list", "crm.contact.get"})
 LABELS = {
     "number": ("Номер договора",),
     "amount": ("Стоимость договора",),
@@ -81,13 +81,14 @@ class CardReader:
                 "Битрикс не вернул данные. Проверьте доступ к карточке.", 403
             ) from exc
 
-    def schema(self):
-        key = f"contracts:fields:{self.account.member_id}:{self.account.b24_user_id}:{self.entity_type}"
+    def schema(self, original=True):
+        key = f"contracts:fields:{self.account.member_id}:{self.account.b24_user_id}:{self.entity_type}:{original}"
         fields = cache.get(key)
         if fields is None:
-            fields = self.call(
-                "crm.item.fields", {"entityTypeId": self.entity_type, "useOriginalUfNames": "Y"}
-            )["fields"]
+            params = {"entityTypeId": self.entity_type}
+            if original:
+                params["useOriginalUfNames"] = "Y"
+            fields = self.call("crm.item.fields", params)["fields"]
             cache.set(key, fields, 300)  # Only field definitions; no card/customer data.
         return fields
 
@@ -117,6 +118,65 @@ class CardReader:
             "crm.item.get",
             {"entityTypeId": self.entity_type, "id": identifier, "useOriginalUfNames": "Y"},
         )["item"]
+
+    def list_cards(self, category_id, before_id=None):
+        """One bounded page from the configured pipeline, without loading contacts/files."""
+        if type(category_id) is not int or category_id < 0:
+            raise ContractError("Не настроена воронка отдела продаж")
+        if before_id is not None and (type(before_id) is not int or before_id < 1):
+            raise ContractError("Некорректная страница списка")
+        stages = self.call("crm.status.list", {
+            "filter": {"ENTITY_ID": f"DYNAMIC_{self.entity_type}_STAGE_{category_id}"},
+        })
+        matches = [stage["STATUS_ID"] for stage in stages
+                   if normalize(stage.get("NAME", "")) == normalize(settings.CONTRACTS_STAGE_NAME)]
+        if len(matches) != 1:
+            raise ContractError("Не удалось однозначно определить этап договоров")
+        stage_id = matches[0]
+        fields = self.schema()
+        mapping = self.resolve(fields)
+        # list uses the standard REST names. Obtain them from metadata rather than
+        # guessing the camel-case spelling of configured original UF names.
+        list_fields = self.schema(original=False)
+        list_mapping = {}
+        for semantic, code in mapping.items():
+            candidates = [name for name, field in list_fields.items()
+                          if name == code or field.get("upperName") == code]
+            if len(candidates) == 1:
+                list_mapping[semantic] = candidates[0]
+        select = ["id", "title", "stageId", "categoryId"] + [
+            list_mapping[key] for key in ("number", "amount", "material") if key in list_mapping
+        ]
+        filters = {"=categoryId": category_id, "=stageId": stage_id}
+        if before_id is not None:
+            filters["<id"] = before_id
+        rows = self.call("crm.item.list", {
+            "entityTypeId": self.entity_type,
+            "select": select, "filter": filters, "order": {"id": "DESC"},
+        })["items"]
+        result = []
+        for row in rows:
+            identifier = int(row["id"])
+            if (row.get("stageId") != stage_id or int(row.get("categoryId", -1)) != category_id
+                    or identifier < 1 or before_id is not None and identifier >= before_id):
+                raise ContractError("Битрикс вернул карточку вне выбранного этапа")
+            def label(name):
+                code = mapping.get(name)
+                field = fields.get(code, {})
+                value = row.get(list_mapping.get(name), "")
+                if isinstance(value, list):
+                    value = value[0] if len(value) == 1 else ""
+                return enum_value(field, value) or (
+                    reference_label(self.account.domain, self.entity_type, code, field, value)
+                    if name == "material" else ""
+                )
+            result.append({
+                "id": identifier, "title": str(row.get("title", ""))[:200],
+                "number": label("number"), "amount": label("amount").split("|")[0],
+                "material": label("material"),
+            })
+        return {"items": result, "next_before": min(row["id"] for row in result) if len(rows) >= 50 else None,
+                "stage": settings.CONTRACTS_STAGE_NAME}
 
     def load(self, identifier):
         item = self.raw_item(identifier)

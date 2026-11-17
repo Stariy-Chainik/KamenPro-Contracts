@@ -1,4 +1,11 @@
 export type Attachment = { id: string, name: string, role?: string, material?: string, preview?: string, previewUnavailable?: boolean }
+export type ContractListItem = { id: number, title: string, number: string, amount: string, material: string }
+export type ContractList = { items: ContractListItem[], next_before: number | null, stage: string }
+export function cardIdentifier(value: string): number | null {
+  const text = value.trim()
+  const identifier = Number(text)
+  return /^[1-9]\d*$/.test(text) && Number.isSafeInteger(identifier) && identifier <= 2147483647 ? identifier : null
+}
 export type ContractTemplate = {
   id: string, label: string, material: string, recommended: boolean, min_days: number, max_days: number,
   kind: 'preliminary' | 'turnkey' | 'pickup', customer_type: 'individual' | 'company',
@@ -8,6 +15,7 @@ export type ContractTemplate = {
 export const companyFields = ['company_name', 'company_ogrn', 'company_inn', 'company_kpp', 'company_address', 'company_director', 'company_director_genitive', 'company_bank', 'company_account', 'company_bik', 'company_corr_account'] as const
 export type CompanyField = typeof companyFields[number]
 export type ContractCard = {
+  read_at?: string
   revision?: string
   eligible?: boolean
   stage?: string

@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import ContractPicker from './ContractPicker.vue'
 import type { Attachment, ContractCard, ContractForm } from '~/utils/contracts'
-import { balanceLabelKey, companyFields, contractErrorKey, contractIssues, paymentAmounts, recommendedTemplates, reconcileAttachments } from '~/utils/contracts'
+import { balanceLabelKey, cardIdentifier, companyFields, contractErrorKey, contractIssues, paymentAmounts, recommendedTemplates, reconcileAttachments } from '~/utils/contracts'
 
 const props = defineProps<{ mode: 'local' | 'portal', itemId?: number }>()
 const lookupId = ref(props.itemId ? String(props.itemId) : '')
@@ -15,6 +16,9 @@ const busy = ref(false)
 const error = ref('')
 const download = ref('')
 const card = ref<ContractCard>()
+const pickerVisible = ref(true)
+const readAt = computed(() => card.value?.read_at
+  ? new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Moscow' }).format(new Date(card.value.read_at)) : '')
 const attachments = ref<(Attachment & { included: boolean })[]>([])
 const confirmed = ref(false)
 const templateConfirmed = ref(false)
@@ -160,8 +164,12 @@ async function generate() {
     busy.value = false
   }
 }
-async function loadCard() {
-  if (busy.value || retrieving.value || !/^[1-9]\d*$/.test(lookupId.value) && props.mode === 'portal') return
+async function openLocalCard(id: number) {
+  lookupId.value = String(id)
+  await loadCard(true)
+}
+async function loadCard(fromLive = false) {
+  if (busy.value || retrieving.value || (fromLive || props.mode === 'portal') && !cardIdentifier(lookupId.value)) return
   retrieving.value = true
   loaded.value = false
   error.value = ''
@@ -170,6 +178,7 @@ async function loadCard() {
     if (item.preview) URL.revokeObjectURL(item.preview)
   }
   for (const item of uploadedFiles.value) if (item.preview) URL.revokeObjectURL(item.preview)
+  card.value = undefined
   uploadedFiles.value = []
   attachments.value = []
   template.value = ''
@@ -178,7 +187,9 @@ async function loadCard() {
   confirmed.value = false
   templateConfirmed.value = false
   try {
+    if (fromLive) await request('load', { id: cardIdentifier(lookupId.value) })
     card.value = await request<ContractCard>('card')
+    lookupId.value = String(card.value.source_id)
     for (const key of ['number', 'customer', 'phone', 'email', 'address', 'amount', 'scheme', 'method'] as const) {
       Object.assign(form, { [key]: card.value[key] })
     }
@@ -203,8 +214,10 @@ async function loadCard() {
     }
     attachments.value = card.value.attachments.filter(item => item.role !== 'scheme').map(item => ({ ...item, included: true }))
     loaded.value = true
-  } catch {
-    error.value = t('contracts.loadFailed')
+    if (props.mode === 'local') pickerVisible.value = false
+  } catch (failure) {
+    const message = (failure as { data?: { error?: unknown } }).data?.error
+    error.value = props.mode === 'local' && typeof message === 'string' ? message : t('contracts.loadFailed')
   } finally {
     retrieving.value = false
   }
@@ -218,7 +231,7 @@ onMounted(async () => {
       const { $initializeB24Frame } = useNuxtApp()
       await initApp(await $initializeB24Frame(), localesI18n, setLocale)
     }
-    if (props.mode === 'local' || lookupId.value) await loadCard()
+    if (props.mode === 'portal' && lookupId.value) await loadCard()
   } catch (failure) {
     processErrorGlobal(failure)
   } finally {
@@ -241,23 +254,29 @@ onUnmounted(() => {
     </template>
     <template #body>
       <B24Alert v-if="busy" :title="t('contracts.working')" class="mx-auto mb-4 max-w-5xl" />
-      <div class="mx-auto max-w-5xl space-y-5 pb-12" :inert="busy" :aria-busy="busy">
+      <div class="mx-auto w-full min-w-0 max-w-5xl space-y-5 pb-12" :inert="busy" :aria-busy="busy">
         <B24Alert color="air-primary" :title="t(props.mode === 'local' ? 'contracts.localTitle' : 'contracts.readOnlyTitle')" :description="t(props.mode === 'local' ? 'contracts.localDescription' : 'contracts.readOnlyDescription')" />
+        <p v-if="props.mode === 'local'" class="text-sm">{{ t('contracts.picker.steps') }}</p>
+        <ContractPicker v-if="props.mode === 'local' && !initializing && pickerVisible" :disabled="busy || retrieving" :selected-id="card?.source_id" @open="openLocalCard" @snapshot="loadCard()" />
+        <B24Button v-if="props.mode === 'local' && loaded && !pickerVisible" :label="t('contracts.picker.back')" color="air-secondary" @click="pickerVisible = true" />
+        <B24Button v-if="props.mode === 'local' && loaded && pickerVisible" :label="t('contracts.picker.returnTo', { id: card?.source_id })" color="air-secondary" @click="pickerVisible = false" />
         <B24Card v-if="props.mode === 'portal' && !initializing">
           <div class="flex items-end gap-4">
             <B24FormField :label="t('contracts.cardId')"><B24Input v-model="lookupId" inputmode="numeric" :disabled="retrieving" /></B24FormField>
-            <B24Button :label="t('contracts.loadCard')" :loading="retrieving" :disabled="retrieving" @click="loadCard" />
+            <B24Button :label="t('contracts.loadCard')" :loading="retrieving" :disabled="retrieving" @click="loadCard()" />
           </div>
         </B24Card>
-        <B24Alert v-if="props.mode === 'local' && card?.stage" :title="t('contracts.snapshotStage', { stage: card.stage })" color="air-secondary" />
+        <B24Alert v-if="props.mode === 'local' && loaded && !pickerVisible && card?.stage && !card.eligible" :title="t('contracts.snapshotStage', { stage: card.stage })" color="air-secondary" />
         <B24Alert v-if="error" color="air-primary-alert" :title="error" />
+        <B24Alert v-if="retrieving" :title="t('contracts.picker.loading')" />
         <B24Skeleton v-if="initializing || retrieving" class="h-72" />
-        <template v-if="loaded">
+        <template v-if="loaded && (props.mode === 'portal' || !pickerVisible)">
           <B24Alert v-if="props.mode === 'portal' && !card?.eligible" :title="t('contracts.wrongStage', { stage: card?.stage })" color="air-primary-alert" />
           <B24Alert v-if="card?.field_warnings?.length" :title="t('contracts.fieldWarnings')" color="air-secondary" />
           <B24Alert v-if="card?.lookup_warnings?.length" :title="t('contracts.lookupWarnings')" color="air-secondary" />
           <B24Card>
             <template #header><h2 class="text-lg font-semibold">{{ t('contracts.source', { id: card?.source_id }) }}</h2></template>
+            <p v-if="readAt" class="mb-2 text-sm">{{ t('contracts.picker.readAt', { time: readAt }) }}</p>
             <p class="mb-4 text-sm">{{ t('contracts.sourceNote') }}</p>
             <B24Alert :title="t('contracts.materialFromCard')" :description="materialLabel" color="air-primary" class="mb-4" />
             <div class="grid gap-4 md:grid-cols-2">
