@@ -244,7 +244,7 @@ class CardReader:
             "material_code": material_code(material),
             "material_status": material_status,
             "stage": stage_name,
-            "eligible": normalize(stage_name) == normalize(settings.CONTRACTS_STAGE_NAME),
+            "eligible": category == settings.CONTRACTS_CATEGORY_ID and normalize(stage_name) == normalize(settings.CONTRACTS_STAGE_NAME),
             "passport_pending": False,
             "field_warnings": sorted(self.warnings),
             "lookup_warnings": lookup_warnings,

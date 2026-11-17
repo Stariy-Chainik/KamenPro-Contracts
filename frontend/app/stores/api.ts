@@ -1,3 +1,4 @@
+import type { ContractList } from '~/utils/contracts'
 import type { B24Frame } from '@bitrix24/b24jssdk'
 import { withoutTrailingSlash } from 'ufo'
 import type { ColdClientsResponse, ColdDecision, ColdDecisionResult, ColdFilters, ColdPreview, ColdTarget, ReminderLogItem, ReminderRunResult, ReminderSettings, ProcessPipeline, ReminderStatus, TodayResponse } from '~/utils/reminders'
@@ -209,17 +210,12 @@ export const useApiStore = defineStore(
       tokenJWT.value = response.token
     }
 
-    const contractCall = async <T>(itemId: number, path: string, body?: Record<string, unknown>): Promise<T> => {
-      const suffix = path === 'card' ? '' : `/${path}`
-      return await $api<T>(`/api/contracts/cards/${itemId}${suffix}`, {
-        method: body ? 'POST' : 'GET',
-        headers: authHeaders(),
-        ...(body ? { body } : {}),
-        ...(path === 'generate' || path.startsWith('assets/') ? { responseType: 'blob' as const } : {}),
-        timeout: path === 'generate' ? 180000 : 60000,
-        retry: 0
-      }) as T
-    }
+    const listContractCards = (before?: number) => $api<ContractList>('/api/contracts/cards', {
+      headers: authHeaders(),
+      query: before ? { before } : undefined,
+      timeout: 60000,
+      retry: 0
+    })
 
     // Separate loopback worker: token remains in memory and never replaces portal JWT.
     let localContractToken = ''
@@ -244,8 +240,8 @@ export const useApiStore = defineStore(
 
     return {
       tokenJWT,
+      listContractCards,
       localContractCall,
-      contractCall,
       isInitTokenJWT,
       checkHealth,
       init,

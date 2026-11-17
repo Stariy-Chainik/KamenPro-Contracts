@@ -4,5 +4,5 @@ definePageMeta({ layout: 'clear' })
 </script>
 
 <template>
-  <ContractEditor mode="local" />
+  <ContractEditor />
 </template>

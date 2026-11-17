@@ -1,6 +1,6 @@
 export type Attachment = { id: string, name: string, role?: string, material?: string, preview?: string, previewUnavailable?: boolean }
 export type ContractListItem = { id: number, title: string, number: string, amount: string, material: string }
-export type ContractList = { items: ContractListItem[], next_before: number | null, stage: string }
+export type ContractList = { portal?: string, employee?: number, items: ContractListItem[], next_before: number | null, stage: string }
 export type ContractContact = { id: number, name: string, phone: string }
 export type CustomerDetails = {
   contact_id: number, requisite_id: number, customer_revision: string,

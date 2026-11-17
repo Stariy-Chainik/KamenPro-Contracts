@@ -119,6 +119,9 @@ B24Config().configure(logger=logger, log_level=LOG_LEVEL, default_connect_timeou
 CONTRACTS_ENABLED = os.getenv("CONTRACTS_ENABLED", "0") == "1"
 CONTRACTS_PORTAL_DOMAIN = os.getenv("CONTRACTS_PORTAL_DOMAIN", "")
 CONTRACTS_DATA_DIR = os.getenv("CONTRACTS_DATA_DIR", str(BASE_DIR / "contract-data"))
+CONTRACTS_TEST_SERVER_ASSEMBLY = False  # Only overridden in synthetic Django tests.
+CONTRACTS_CATEGORY_ID = 13
+CONTRACTS_PILOT_USER_ID = os.getenv("CONTRACTS_PILOT_USER_ID", "").strip()
 CONTRACTS_ENTITY_TYPE_ID = 1038
 CONTRACTS_STAGE_NAME = "Договор + предоплата"
 CONTRACTS_FIELD_MAP = json.loads(os.getenv("CONTRACTS_FIELD_MAP", "{}"))

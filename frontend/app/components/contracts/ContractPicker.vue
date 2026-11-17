@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { desktopContractUrl, readContractHandoff, type ContractHandoff } from '~/utils/contractHandoff'
 import type { ContractList, ContractListItem } from '~/utils/contracts'
 
-const props = defineProps<{ disabled: boolean, selectedId?: number }>()
-const emit = defineEmits<{ open: [id: number], snapshot: [] }>()
+const props = defineProps<{ mode: 'local' | 'portal', disabled: boolean }>()
+const emit = defineEmits<{ open: [ids: number[]], snapshot: [] }>()
 const { t } = useI18n()
 const api = useApiStore()
 const live = ref(false)
@@ -11,22 +12,41 @@ const listing = ref(false)
 const error = ref('')
 const items = ref<ContractListItem[]>([])
 const nextBefore = ref<number | null>(null)
+const checked = ref<number[]>([])
+function toggle(id: number, value: boolean | 'indeterminate') {
+  checked.value = checked.value.filter(previous => previous !== id)
+  if (value === true) checked.value.push(id)
+}
+const portal = ref('')
+const employee = ref(0)
+const handoffError = ref(false)
+const handoffNotice = ref('')
+const desktopUrl = computed(() => checked.value.length && employee.value && portal.value
+  ? desktopContractUrl({ portal: portal.value, employee: employee.value, cards: checked.value }) : undefined)
 const columns = computed(() => [
   { accessorKey: 'id', header: t('contracts.picker.id') },
   { accessorKey: 'title', header: t('contracts.picker.card') },
   { accessorKey: 'material', header: t('contracts.materialFromCard') },
-  { id: 'action', header: t('contracts.picker.action') }
+  { id: 'select', header: t('contracts.picker.select') }
 ])
 async function refresh(append = false) {
   if (listing.value || props.disabled) return
   listing.value = true
   error.value = ''
-  if (!append) { items.value = []; nextBefore.value = null }
+  if (!append) { items.value = []; nextBefore.value = null; checked.value = []; handoffNotice.value = '' }
   try {
-    const page = await api.localContractCall<ContractList>('cards' + (append && nextBefore.value ? `?before=${nextBefore.value}` : ''))
+    const before = append ? nextBefore.value ?? undefined : undefined
+    const page = props.mode === 'portal'
+      ? await api.listContractCards(before)
+      : await api.localContractCall<ContractList>('cards' + (before ? `?before=${before}` : ''))
+    if (props.mode === 'portal') {
+      portal.value = page.portal ?? ''
+      employee.value = page.employee ?? 0
+    }
     const previous = append ? items.value : []
     items.value = [...previous, ...page.items.filter(item => !previous.some(old => old.id === item.id))]
     nextBefore.value = page.next_before
+    if (!append && !page.next_before && page.items.length === 1) checked.value = [page.items[0]!.id]
   } catch {
     error.value = t('contracts.picker.listError')
   } finally {
@@ -35,9 +55,36 @@ async function refresh(append = false) {
 }
 onMounted(async () => {
   try {
-    const status = await api.localContractCall<{ live: boolean }>('status')
+    if (props.mode === 'portal') {
+      live.value = true
+      await refresh()
+      return
+    }
+    let handoff: ContractHandoff | null = null
+    if (window.location.hash) {
+      const fragment = window.location.hash
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
+      handoffError.value = true
+      handoff = readContractHandoff(fragment)
+    }
+    const status = await api.localContractCall<{ live: boolean, portal: string, employee: number }>('status')
+    if (handoff && (!status.live || handoff.portal !== status.portal || handoff.employee !== status.employee)) return
+    handoffError.value = false
     live.value = status.live
-    if (live.value) await refresh()
+    if (!live.value) return
+    await refresh()
+    if (handoff) {
+      // Reconcile the selection with this employee's current stage listing.
+      const lowest = Math.min(...handoff.cards)
+      while (!error.value && nextBefore.value && nextBefore.value > lowest) {
+        const previous = nextBefore.value
+        await refresh(true)
+        if (nextBefore.value && nextBefore.value >= previous) break
+      }
+      const available = new Set(items.value.map(item => item.id))
+      checked.value = handoff.cards.filter(id => available.has(id))
+      handoffNotice.value = t('contracts.picker.received', { count: checked.value.length, total: handoff.cards.length })
+    }
   } catch {
     error.value = t('contracts.picker.connectionError')
   } finally {
@@ -50,15 +97,16 @@ onMounted(async () => {
   <B24Card class="min-w-0">
     <template #header>
       <h2 class="text-lg font-semibold">{{ t('contracts.picker.title') }}</h2>
-      <p class="mt-1 text-sm">{{ t('contracts.picker.description') }}</p>
     </template>
     <B24Skeleton v-if="initializing && !live" class="h-24" />
+    <B24Alert v-else-if="handoffError" :title="t('contracts.picker.handoffError')" color="air-primary-alert" />
     <template v-else-if="live">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h3 class="font-semibold">{{ t('contracts.picker.stage') }}</h3>
         <B24Button :label="t('contracts.picker.refresh')" color="air-secondary" :loading="listing" :disabled="disabled || listing" @click="refresh()" />
       </div>
-      <p class="mt-2 mb-4 text-sm">{{ t('contracts.picker.oneAtTime') }}</p>
+      <p class="mt-2 mb-4 text-sm">{{ t(mode === 'portal' ? 'contracts.picker.portalHelp' : 'contracts.picker.oneAtTime') }}</p>
+      <B24Alert v-if="handoffNotice" :title="handoffNotice" class="mb-4" />
       <B24Alert v-if="error" :title="error" color="air-primary-alert" class="mb-4" />
       <div class="space-y-4 sm:hidden">
         <B24Skeleton v-if="listing && !items.length" class="h-24" />
@@ -67,7 +115,7 @@ onMounted(async () => {
           <p class="font-semibold">{{ t('contracts.picker.record', { id: item.id }) }}</p>
           <p class="mt-1 break-words">{{ item.title || t('contracts.picker.untitled') }}</p>
           <p class="mt-1 text-sm">{{ t('contracts.picker.contractNumber', { number: item.number || t('contracts.empty') }) }} · {{ item.material || t('contracts.unavailable') }}</p>
-          <B24Button :label="t('contracts.picker.prepare')" :aria-label="t('contracts.picker.prepareCard', { id: item.id })" color="air-secondary" :disabled="disabled" class="mt-3" @click="emit('open', item.id)" />
+          <B24Checkbox :model-value="checked.includes(item.id)" :label="t('contracts.picker.selectCard', { id: item.id })" :disabled="disabled || listing" class="mt-3" @update:model-value="toggle(item.id, $event)" />
         </div>
       </div>
       <div class="hidden overflow-x-auto sm:block">
@@ -77,12 +125,14 @@ onMounted(async () => {
             <p class="mt-1 text-sm">{{ t('contracts.picker.contractNumber', { number: row.original.number || t('contracts.empty') }) }}</p>
           </template>
           <template #material-cell="{ row }">{{ row.original.material || t('contracts.unavailable') }}</template>
-          <template #action-cell="{ row }">
-            <B24Button :label="t(selectedId === row.original.id ? 'contracts.picker.reopen' : 'contracts.picker.prepare')" :aria-label="t('contracts.picker.prepareCard', { id: row.original.id })" color="air-secondary" :disabled="disabled" @click="emit('open', row.original.id)" />
+          <template #select-cell="{ row }">
+            <B24Checkbox :model-value="checked.includes(row.original.id)" :aria-label="t('contracts.picker.selectCard', { id: row.original.id })" :disabled="disabled || listing" @update:model-value="toggle(row.original.id, $event)" />
           </template>
         </B24Table>
       </div>
       <B24Button v-if="nextBefore" :label="t('contracts.picker.more')" color="air-secondary" class="mt-4" :loading="listing" :disabled="disabled || listing" @click="refresh(true)" />
+      <B24Button v-if="mode === 'portal'" :to="desktopUrl" target="_blank" rel="noopener noreferrer" :label="t('contracts.picker.openDesktop', { count: checked.length })" :disabled="disabled || listing || !desktopUrl" color="air-primary" class="mt-4" />
+      <B24Button v-else :label="t('contracts.picker.prepareSelected', { count: checked.length })" :disabled="disabled || listing || !checked.length" color="air-primary" class="mt-4" @click="emit('open', [...checked])" />
     </template>
     <template v-else>
       <B24Alert :title="error || t('contracts.picker.offline')" color="air-secondary" class="mb-4" />

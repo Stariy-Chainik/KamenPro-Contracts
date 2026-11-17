@@ -336,6 +336,7 @@ class ReaderTests(SimpleTestCase):
 
 @override_settings(
     CONTRACTS_ENABLED=True,
+    CONTRACTS_TEST_SERVER_ASSEMBLY=True,
     CONTRACTS_PORTAL_DOMAIN="test.bitrix24.ru",
     CONTRACTS_ENTITY_TYPE_ID=1038,
     CONTRACTS_FIELD_MAP={},
@@ -378,6 +379,42 @@ class ViewsTests(SimpleTestCase):
         self.addCleanup(auth.stop)
         self.client = Client(HTTP_AUTHORIZATION="Bearer test-token")
         self.url = "/api/contracts/cards/15095"
+
+    def test_picker_uses_authenticated_employee_and_configured_pipeline(self):
+        url = "/api/contracts/cards"
+        self.assertEqual(Client().get(url).status_code, 401)
+        with patch("contracts.views.CardReader", autospec=True) as reader:
+            reader.return_value.list_cards.return_value = {"items": [], "next_before": None}
+            response = self.client.get(url, {"before": "55", "category": "99"})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response["Cache-Control"], "no-store")
+            reader.assert_called_once_with(self.account)
+            reader.return_value.list_cards.assert_called_once_with(13, 55)
+
+    @override_settings(CONTRACTS_PILOT_USER_ID="32")
+    def test_only_pilot_employee_can_open_contracts(self):
+        for path in ("/api/contracts/cards", self.url, self.url + "/assets/test"):
+            self.assertEqual(self.client.get(path).status_code, 403)
+        for path in ("/customer", "/generate"):
+            self.assertEqual(self.client.post(self.url + path, {}, content_type="application/json").status_code, 403)
+        self.account.call_method.assert_not_called()
+        self.account.b24_user_id = 32
+        self.assertEqual(self.client.get(self.url).status_code, 200)
+
+    @override_settings(CONTRACTS_TEST_SERVER_ASSEMBLY=False)
+    def test_portal_cannot_generate_or_read_card_to_assemble(self):
+        with patch("contracts.views.build_archive") as build:
+            response = self.client.post(self.url + "/generate", {}, content_type="application/json")
+            self.assertEqual(response.status_code, 403)
+            self.account.call_method.assert_not_called()
+            build.assert_not_called()
+
+    def test_other_pipeline_with_same_stage_name_cannot_generate(self):
+        self.item["categoryId"] = 21
+        self.item["stageId"] = "DT1038_21:CONTRACT"
+        response = self.client.post(self.url + "/generate", {}, content_type="application/json")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["code"], "wrong_stage")
 
     def test_no_token_or_disabled_module_does_not_read_crm(self):
         self.assertEqual(Client().get(self.url).status_code, 401)

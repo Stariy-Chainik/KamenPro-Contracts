@@ -159,7 +159,9 @@ class Handler(BaseHTTPRequestHandler):
             card['read_at'] = self.server.read_at
             self.send(200, card)
         elif path == '/local-contracts/status':
-            self.send(200, {'live': self.server.live is not None})
+            live = self.server.live
+            self.send(200, {'live': live is not None, 'portal': live.domain if live else '',
+                            'employee': live.b24_user_id if live else None})
         elif path == '/local-contracts/cards':
             try:
                 if not self.server.live:

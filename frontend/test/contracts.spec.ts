@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { desktopContractUrl, readContractHandoff } from '../app/utils/contractHandoff'
 import type { Attachment, ContractForm, ContractTemplate, SelectedAttachment } from '../app/utils/contracts'
 import { balanceLabelKey, cardIdentifier, companyFields, contractErrorKey, contractIssues, paymentAmounts, recommendedTemplates, reconcileAttachments } from '../app/utils/contracts'
 
@@ -137,5 +138,21 @@ describe('contract readiness', () => {
     expect(balanceLabelKey(pickup, '1')).toBe('contracts.pickupBalance')
     expect(balanceLabelKey(pickup, '2')).toBe('contracts.pickupBalanceBeforeShipment')
     expect(balanceLabelKey(corporate, '1')).toBe('contracts.stage2')
+  })
+})
+
+describe('handoff to the employee computer', () => {
+  it('carries selection and employee identity in a loopback fragment', () => {
+    const data = { portal: 'demo.bitrix24.ru', employee: 17, cards: [23, 12] }
+    const url = new URL(desktopContractUrl(data))
+    expect(url.origin + url.pathname).toBe('http://127.0.0.1:3020/contracts-local')
+    expect(url.search).toBe('')
+    expect(readContractHandoff(url.hash)).toEqual(data)
+    expect(readContractHandoff('')).toBeNull()
+  })
+  it('refuses malformed selections and never treats fragments as destinations', () => {
+    for (const hash of ['#cards=1', '#portal=foreign.test&employee=17&cards=1', '#portal=demo.bitrix24.ru&employee=17&cards=1,abc']) {
+      expect(() => readContractHandoff(hash)).toThrow()
+    }
   })
 })

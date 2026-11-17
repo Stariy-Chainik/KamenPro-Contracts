@@ -42,6 +42,9 @@ def contracts_access(view):
             != settings.CONTRACTS_PORTAL_DOMAIN
         ):
             return JsonResponse({"error": "Модуль не настроен для этого портала"}, status=403)
+        pilot_user = settings.CONTRACTS_PILOT_USER_ID
+        if pilot_user and str(account.b24_user_id) != pilot_user:
+            return no_store(JsonResponse({"error": "Доступ к тестированию ограничен"}, status=403))
         try:
             return view(request, *args, **kwargs)
         except ContractError as exc:
@@ -64,6 +67,18 @@ def no_store(response):
     response["Cache-Control"] = "no-store"
     response["X-Content-Type-Options"] = "nosniff"
     return response
+
+
+@xframe_options_exempt
+@require_GET
+@contracts_access
+def cards(request):
+    before = request.GET.get("before")
+    reader = CardReader(request.bitrix24_account)
+    page = reader.list_cards(settings.CONTRACTS_CATEGORY_ID, int(before) if before is not None else None)
+    page["portal"] = settings.CONTRACTS_PORTAL_DOMAIN
+    page["employee"] = int(request.bitrix24_account.b24_user_id)
+    return no_store(JsonResponse(page))
 
 
 @xframe_options_exempt
@@ -115,6 +130,9 @@ def asset(request, item_id, asset_id):
 @require_POST
 @contracts_access
 def generate(request, item_id):
+    # Kept for isolated assembly regression tests. Portal traffic only picks records.
+    if not settings.CONTRACTS_TEST_SERVER_ASSEMBLY:
+        raise ContractError("Договор формируется на компьютере сотрудника", 403)
     if len(request.body) > 32768:
         raise ContractError("Слишком большой запрос")
     supplied = json.loads(request.body)

@@ -20,10 +20,14 @@ const open = ref(false)
 const close = () => { open.value = false }
 const isTelemetryEnabled = computed(() => String(config.public.telemetryEnabled) === 'true')
 
+const contractsPilotUser = String(config.public.contractsPilotUserId).trim()
+const showContracts = computed(() => String(config.public.contractsEnabled) === '1'
+  && (!contractsPilotUser || String(user.id) === contractsPilotUser))
+
 const links = computed<NavigationMenuItem[][]>(() => [
   [
     { label: t('layout.nav.home'), icon: HomeIcon, to: '/', exact: true, onSelect: close },
-    ...(String(config.public.contractsEnabled) === '1'
+    ...(showContracts.value
       ? [{ label: t('contracts.title'), icon: InfoCircleIcon, to: '/contracts', onSelect: close }]
       : []),
     ...(isTelemetryEnabled.value
