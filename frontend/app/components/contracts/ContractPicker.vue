@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { ContractList, ContractListItem } from '~/utils/contracts'
-import { cardIdentifier } from '~/utils/contracts'
 
 const props = defineProps<{ disabled: boolean, selectedId?: number }>()
 const emit = defineEmits<{ open: [id: number], snapshot: [] }>()
@@ -10,10 +9,8 @@ const live = ref(false)
 const initializing = ref(true)
 const listing = ref(false)
 const error = ref('')
-const lookup = ref('')
 const items = ref<ContractListItem[]>([])
 const nextBefore = ref<number | null>(null)
-const identifier = computed(() => cardIdentifier(lookup.value))
 const columns = computed(() => [
   { accessorKey: 'id', header: t('contracts.picker.id') },
   { accessorKey: 'title', header: t('contracts.picker.card') },
@@ -57,13 +54,7 @@ onMounted(async () => {
     </template>
     <B24Skeleton v-if="initializing && !live" class="h-24" />
     <template v-else-if="live">
-      <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
-        <B24FormField :label="t('contracts.cardId')" :help="t('contracts.picker.idHelp')" class="flex-1">
-          <B24Input v-model="lookup" inputmode="numeric" :placeholder="t('contracts.picker.idPlaceholder')" :disabled="disabled" class="w-full" @keydown.enter="identifier && !disabled && emit('open', identifier)" />
-        </B24FormField>
-        <B24Button :label="t('contracts.picker.openById')" :disabled="disabled || !identifier" :loading="disabled" @click="identifier && emit('open', identifier)" />
-      </div>
-      <div class="mt-7 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
         <h3 class="font-semibold">{{ t('contracts.picker.stage') }}</h3>
         <B24Button :label="t('contracts.picker.refresh')" color="air-secondary" :loading="listing" :disabled="disabled || listing" @click="refresh()" />
       </div>
