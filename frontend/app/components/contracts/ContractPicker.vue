@@ -2,8 +2,8 @@
 import { desktopContractUrl, readContractHandoff, type ContractHandoff } from '~/utils/contractHandoff'
 import type { ContractList, ContractListItem } from '~/utils/contracts'
 
-const props = defineProps<{ mode: 'local' | 'portal', disabled: boolean }>()
-const emit = defineEmits<{ open: [ids: number[]], snapshot: [] }>()
+const props = defineProps<{ mode: 'local' | 'portal', disabled: boolean, embedded?: boolean }>()
+const emit = defineEmits<{ open: [ids: number[]], snapshot: [], embed: [url: string] }>()
 const { t } = useI18n()
 const api = useApiStore()
 const live = ref(false)
@@ -83,7 +83,11 @@ onMounted(async () => {
       }
       const available = new Set(items.value.map(item => item.id))
       checked.value = handoff.cards.filter(id => available.has(id))
-      handoffNotice.value = t('contracts.picker.received', { count: checked.value.length, total: handoff.cards.length })
+      if (props.embedded && checked.value.length === handoff.cards.length) {
+        emit('open', [...checked.value])
+      } else {
+        handoffNotice.value = t('contracts.picker.received', { count: checked.value.length, total: handoff.cards.length })
+      }
     }
   } catch {
     error.value = t('contracts.picker.connectionError')
@@ -131,7 +135,7 @@ onMounted(async () => {
         </B24Table>
       </div>
       <B24Button v-if="nextBefore" :label="t('contracts.picker.more')" color="air-secondary" class="mt-4" :loading="listing" :disabled="disabled || listing" @click="refresh(true)" />
-      <B24Button v-if="mode === 'portal'" :to="desktopUrl" target="_blank" rel="noopener noreferrer" :label="t('contracts.picker.openDesktop', { count: checked.length })" :disabled="disabled || listing || !desktopUrl" color="air-primary" class="mt-4" />
+      <B24Button v-if="mode === 'portal'" :label="t('contracts.picker.openInline', { count: checked.length })" :disabled="disabled || listing || !desktopUrl" color="air-primary" class="mt-4" @click="desktopUrl && emit('embed', desktopUrl)" />
       <B24Button v-else :label="t('contracts.picker.prepareSelected', { count: checked.length })" :disabled="disabled || listing || !checked.length" color="air-primary" class="mt-4" @click="emit('open', [...checked])" />
     </template>
     <template v-else>

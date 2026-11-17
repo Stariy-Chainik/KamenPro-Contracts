@@ -1,3 +1,4 @@
+import { CONTRACT_LOCAL_ORIGIN } from '../../shared/utils/contractEmbed'
 import { cardIdentifier } from './contracts'
 
 export interface ContractHandoff {
@@ -10,7 +11,7 @@ export function desktopContractUrl(selection: ContractHandoff) {
   const fragment = new URLSearchParams({
     portal: selection.portal, employee: String(selection.employee), cards: selection.cards.join(',')
   })
-  return `http://127.0.0.1:3020/contracts-local#${fragment}`
+  return `${CONTRACT_LOCAL_ORIGIN}/contracts-local#${fragment}`
 }
 
 export function readContractHandoff(fragment: string): ContractHandoff | null {

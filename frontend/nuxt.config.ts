@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite'
 import { contentLocales } from './i18n/i18n.map'
+import { CONTRACT_APP_ORIGIN, CONTRACT_PORTAL_ORIGIN } from './shared/utils/contractEmbed'
 
 /**
  * Hosts the Vite dev server accepts besides localhost: the tunnel host from
@@ -15,6 +16,8 @@ function devAllowedHosts(): string[] {
   }
   return [...new Set(hosts)]
 }
+
+const localContractMode = process.env.NUXT_PUBLIC_CONTRACT_PROTOTYPE === '1'
 
 export default defineNuxtConfig({
   modules: [
@@ -91,6 +94,11 @@ export default defineNuxtConfig({
   // assets stay cacheable forever.
   routeRules: {
     '/**': { headers: { 'cache-control': 'no-cache' } },
+    ...(localContractMode ? {
+      '/contracts-local': {
+        headers: { 'content-security-policy': `frame-ancestors 'self' ${CONTRACT_APP_ORIGIN} ${CONTRACT_PORTAL_ORIGIN}` }
+      }
+    } : {}),
     '/_nuxt/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } }
   },
 

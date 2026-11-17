@@ -555,6 +555,13 @@
     "materialFromCard": "Material from the card",
     "materialMultiple": "Multiple materials selected",
     "noRecommendation": "No available template can be recommended for “{material}”. Select the appropriate contract manually.",
+    "embedded": {
+      "back": "Back to cards",
+      "loading": "Opening the local form…",
+      "unavailable": "The form could not connect. Check that the local program is running and Chrome can access it.",
+      "retry": "Retry connection",
+      "frameTitle": "Local contract form"
+    },
     "picker": {
       "title": "Select sales records",
       "description": "Choose a record from the list below.",
@@ -567,8 +574,8 @@
       "prepareSelected": "Prepare selected ({count})",
       "progress": "Record {index} of {total}",
       "next": "Next record #{id}",
-      "openDesktop": "Open on this computer ({count})",
-      "portalHelp": "Select records and open the local program running on this computer to review the details and download Word and PDF.",
+      "openInline": "Open form ({count})",
+      "portalHelp": "Select cards and open the form. Keep the local program running to create Word and PDF files.",
       "received": "{count} of the {total} selected Bitrix24 records are available at this stage.",
       "handoffError": "Check the link and local connection. Use the same Bitrix24 account and portal to open selected records.",
       "oneAtTime": "Select the records you need. Review the details and download a separate contract for each one.",

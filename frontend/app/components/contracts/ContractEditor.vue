@@ -3,6 +3,8 @@ import ContractPicker from './ContractPicker.vue'
 import type { Attachment, ContractCard, ContractForm, CustomerDetails } from '~/utils/contracts'
 import { balanceLabelKey, cardIdentifier, companyFields, contractErrorKey, contractIssues, paymentAmounts, recommendedTemplates, reconcileAttachments } from '~/utils/contracts'
 
+defineProps<{ embedded?: boolean }>()
+
 const lookupId = ref('')
 const initializing = ref(true)
 const retrieving = ref(false)
@@ -353,8 +355,8 @@ onUnmounted(() => {
       <B24Alert v-if="busy" :title="t('contracts.working')" class="mx-auto mb-4 max-w-5xl" />
       <div class="mx-auto w-full min-w-0 max-w-5xl space-y-5 pb-12" :inert="busy" :aria-busy="busy">
         <B24Alert color="air-primary" :title="t('contracts.localTitle')" :description="t('contracts.localDescription')" />
-        <ContractPicker v-if="!initializing && pickerVisible" mode="local" :disabled="busy || retrieving" @open="openSelection" @snapshot="openSnapshot" />
-        <B24Button v-if="loaded && !pickerVisible" :label="t('contracts.picker.back')" color="air-secondary" @click="pickerVisible = true" />
+        <ContractPicker v-if="!initializing && pickerVisible" mode="local" :embedded="embedded" :disabled="busy || retrieving" @open="openSelection" @snapshot="openSnapshot" />
+        <B24Button v-if="!embedded && loaded && !pickerVisible" :label="t('contracts.picker.back')" color="air-secondary" @click="pickerVisible = true" />
         <B24Button v-if="loaded && pickerVisible" :label="t('contracts.picker.returnTo', { id: card?.source_id })" color="air-secondary" @click="pickerVisible = false" />
         <B24Alert v-if="loaded && !pickerVisible && card?.stage && !card.eligible" :title="t('contracts.snapshotStage', { stage: card.stage })" color="air-secondary" />
         <B24Alert v-if="error" color="air-primary-alert" :title="error" />
