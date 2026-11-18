@@ -383,7 +383,7 @@ class ViewsTests(SimpleTestCase):
     def test_picker_uses_authenticated_employee_and_configured_pipeline(self):
         url = "/api/contracts/cards"
         self.assertEqual(Client().get(url).status_code, 401)
-        with patch("contracts.views.CardReader", autospec=True) as reader:
+        with patch("contracts.views.SalesStageReader", autospec=True) as reader:
             reader.return_value.list_cards.return_value = {"items": [], "next_before": None}
             response = self.client.get(url, {"before": "55", "category": "99"})
             self.assertEqual(response.status_code, 200)
@@ -409,12 +409,58 @@ class ViewsTests(SimpleTestCase):
             self.account.call_method.assert_not_called()
             build.assert_not_called()
 
-    def test_other_pipeline_with_same_stage_name_cannot_generate(self):
-        self.item["categoryId"] = 21
-        self.item["stageId"] = "DT1038_21:CONTRACT"
-        response = self.client.post(self.url + "/generate", {}, content_type="application/json")
-        self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.json()["code"], "wrong_stage")
+    @override_settings(CONTRACTS_PILOT_USER_ID="")
+    def test_team_card_routes_apply_stage_and_employee_access_before_reading_details(self):
+        base_call = self.account.call_method.side_effect
+        for reason, expected in (("other_pipeline", 409), ("other_stage", 409), ("no_crm_access", 403)):
+            def crm(method, params):
+                if method == "crm.item.get":
+                    if reason == "no_crm_access":
+                        return {"error": "ACCESS_DENIED"}
+                    return {"result": {"item": {**self.item,
+                        "categoryId": 21 if reason == "other_pipeline" else 13,
+                        "stageId": "DT1038_13:OTHER" if reason == "other_stage" else self.item["stageId"]}}}
+                return base_call(method, params)
+
+            self.account.call_method.side_effect = crm
+            with self.subTest(reason=reason):
+                self.account.call_method.reset_mock()
+                for path in (self.url, self.url + "/assets/UF_specifications:10",
+                             self.url + "/assets/scheme-1"):
+                    self.assertEqual(self.client.get(path).status_code, expected)
+                for path in ("/customer", "/generate"):
+                    response = self.client.post(self.url + path, {}, content_type="application/json")
+                    self.assertEqual(response.status_code, expected)
+                self.assertLessEqual({c.args[0] for c in self.account.call_method.call_args_list},
+                                     {"crm.item.get", "crm.status.list"})
+
+    @override_settings(CONTRACTS_PILOT_USER_ID="")
+    def test_two_managers_list_their_own_crm_cards(self):
+        def manager(user_id, card_id):
+            account, item = fixture()
+            account.b24_user_id = user_id
+            standard_call = account.call_method.side_effect
+
+            def crm(method, params):
+                if method == "crm.item.list":
+                    return {"result": {"items": [{**item, "id": card_id}]}}
+                if method == "crm.item.get" and params["id"] != card_id:
+                    return {"error": "ACCESS_DENIED"}
+                return standard_call(method, params)
+
+            account.call_method.side_effect = crm
+            return account
+
+        accounts = {"manager-a": manager(18, 101), "manager-b": manager(32, 202)}
+        with patch("bitrix_auth.models.Bitrix24Account.get_from_jwt_token", side_effect=accounts.__getitem__):
+            for token, own, other in (("manager-a", 101, 202), ("manager-b", 202, 101)):
+                client = Client(HTTP_AUTHORIZATION="Bearer " + token)
+                response = client.get("/api/contracts/cards")
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json()["employee"], accounts[token].b24_user_id)
+                self.assertEqual([card["id"] for card in response.json()["items"]], [own])
+                self.assertEqual(client.get(f"/api/contracts/cards/{own}").status_code, 200)
+                self.assertEqual(client.get(f"/api/contracts/cards/{other}").status_code, 403)
 
     def test_no_token_or_disabled_module_does_not_read_crm(self):
         self.assertEqual(Client().get(self.url).status_code, 401)
@@ -478,7 +524,7 @@ class ViewsTests(SimpleTestCase):
         self.assertEqual(response.status_code, 404)
         download.assert_not_called()
 
-    def test_stale_card_and_wrong_stage_do_not_generate(self):
+    def test_stale_card_does_not_generate(self):
         data = {**form(), "revision": "stale"}
         with patch("contracts.views.build_archive") as build:
             response = self.client.post(
@@ -488,12 +534,6 @@ class ViewsTests(SimpleTestCase):
         self.assertEqual(response.json()["code"], "card_changed")
         self.assertEqual(response["Cache-Control"], "no-store")
         build.assert_not_called()
-        with patch("contracts.views.CardReader.load", return_value=({"eligible": False}, {})):
-            response = self.client.post(
-                self.url + "/generate", json.dumps(data), content_type="application/json"
-            )
-        self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.json()["code"], "wrong_stage")
 
     def test_generation_with_passport_without_executive_and_temporary_cleanup(self):
         data = {

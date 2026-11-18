@@ -67,6 +67,7 @@ class CardReader:
         self.account = account
         self.entity_type = settings.CONTRACTS_ENTITY_TYPE_ID
         self.warnings = []
+        self._stages = {}  # Stage definitions for this request only.
 
     def call(self, method, params):
         if method not in READ_METHODS:
@@ -120,20 +121,27 @@ class CardReader:
             {"entityTypeId": self.entity_type, "id": identifier, "useOriginalUfNames": "Y"},
         )["item"]
 
+    def stages(self, category_id):
+        if category_id not in self._stages:
+            self._stages[category_id] = self.call("crm.status.list", {
+                "filter": {"ENTITY_ID": f"DYNAMIC_{self.entity_type}_STAGE_{category_id}"},
+            })
+        return self._stages[category_id]
+
+    def contract_stage_id(self, category_id):
+        matches = [stage["STATUS_ID"] for stage in self.stages(category_id)
+                   if normalize(stage.get("NAME", "")) == normalize(settings.CONTRACTS_STAGE_NAME)]
+        if len(matches) != 1 or not matches[0]:
+            raise ContractError("Не удалось однозначно определить этап договоров")
+        return matches[0]
+
     def list_cards(self, category_id, before_id=None):
         """One bounded page from the configured pipeline, without loading contacts/files."""
         if type(category_id) is not int or category_id < 0:
             raise ContractError("Не настроена воронка отдела продаж")
         if before_id is not None and (type(before_id) is not int or before_id < 1):
             raise ContractError("Некорректная страница списка")
-        stages = self.call("crm.status.list", {
-            "filter": {"ENTITY_ID": f"DYNAMIC_{self.entity_type}_STAGE_{category_id}"},
-        })
-        matches = [stage["STATUS_ID"] for stage in stages
-                   if normalize(stage.get("NAME", "")) == normalize(settings.CONTRACTS_STAGE_NAME)]
-        if len(matches) != 1:
-            raise ContractError("Не удалось однозначно определить этап договоров")
-        stage_id = matches[0]
+        stage_id = self.contract_stage_id(category_id)
         fields = self.schema()
         mapping = self.resolve(fields)
         # list uses the standard REST names. Obtain them from metadata rather than
@@ -209,10 +217,7 @@ class CardReader:
 
         try:
             category = int(item.get("categoryId", 0))
-            stages = self.call(
-                "crm.status.list",
-                {"filter": {"ENTITY_ID": f"DYNAMIC_{self.entity_type}_STAGE_{category}"}},
-            )
+            stages = self.stages(category)
             stage_name = next(
                 (stage["NAME"] for stage in stages if stage["STATUS_ID"] == item.get("stageId")), ""
             )
@@ -291,3 +296,15 @@ class CardReader:
             json.dumps(revision_data, ensure_ascii=False, sort_keys=True).encode()
         ).hexdigest()
         return card, assets
+
+
+class SalesStageReader(CardReader):
+    """Portal reads must also belong to the configured contract stage."""
+
+    def raw_item(self, identifier):
+        item = super().raw_item(identifier)
+        category = settings.CONTRACTS_CATEGORY_ID
+        if str(item.get("categoryId")) != str(category) or item.get("stageId") != self.contract_stage_id(category):
+            raise ContractError("Карточка недоступна на этапе «Договор + предоплата»",
+                                409, code="wrong_stage")
+        return item

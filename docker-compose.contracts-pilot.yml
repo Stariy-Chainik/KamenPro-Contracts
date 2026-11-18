@@ -1,9 +1,9 @@
-# Optional override for a personal trial of the contracts module.
+# Optional override for portal contracts. Set an empty tester ID to follow normal Bitrix24 access.
 services:
   frontend:
     environment:
       NUXT_PUBLIC_CONTRACTS_ENABLED: '1'
-      NUXT_PUBLIC_CONTRACTS_PILOT_USER_ID: ${CONTRACTS_PILOT_USER_ID:?Set the Bitrix24 ID of the tester}
+      NUXT_PUBLIC_CONTRACTS_PILOT_USER_ID: "${CONTRACTS_PILOT_USER_ID?Set a tester ID or explicitly set it empty for portal access}"
   api-python:
     tmpfs:
       - /run/contracts-tmp:rw,nosuid,nodev,mode=0700,size=384m
@@ -16,6 +16,6 @@ services:
       TMPDIR: /run/contracts-tmp
       GUNICORN_CMD_ARGS: --workers 1 --threads 4 --timeout 180 --graceful-timeout 150
       CONTRACTS_ENABLED: '1'
-      CONTRACTS_PILOT_USER_ID: ${CONTRACTS_PILOT_USER_ID:?Set the Bitrix24 ID of the tester}
+      CONTRACTS_PILOT_USER_ID: "${CONTRACTS_PILOT_USER_ID?Set a tester ID or explicitly set it empty for portal access}"
       CONTRACTS_PORTAL_DOMAIN: kamenpro.bitrix24.ru
       CONTRACTS_FIELD_MAP: ${CONTRACTS_FIELD_MAP:?Set the approved CRM field map}

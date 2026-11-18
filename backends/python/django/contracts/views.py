@@ -18,7 +18,7 @@ from .catalog import Catalog, ContractError
 from .engine import build_archive, validate
 from .files import MAX_PAGES, MAX_TOTAL_BYTES, download, materialize, preview
 from .workspace import assembly_workspace
-from .reader import CardReader
+from .reader import SalesStageReader
 from . import customer
 from .definitions import definition
 
@@ -75,7 +75,7 @@ def no_store(response):
 @contracts_access
 def cards(request):
     before = request.GET.get("before")
-    reader = CardReader(request.bitrix24_account)
+    reader = SalesStageReader(request.bitrix24_account)
     page = reader.list_cards(settings.CONTRACTS_CATEGORY_ID, int(before) if before is not None else None)
     page["portal"] = settings.CONTRACTS_PORTAL_DOMAIN
     page["employee"] = int(request.bitrix24_account.b24_user_id)
@@ -86,7 +86,7 @@ def cards(request):
 @require_GET
 @contracts_access
 def card(request, item_id):
-    data, _ = CardReader(request.bitrix24_account).load(item_id)
+    data, _ = SalesStageReader(request.bitrix24_account).load(item_id)
     data.update(Catalog().public(data["material_code"]))
     data["read_at"] = timezone.now().isoformat()
     data["max_days"] = ""  # Set from the manager's chosen template, never card title.
@@ -102,7 +102,7 @@ def customer_details(request, item_id):
     if len(request.body) > 2048:
         raise ContractError("Некорректный запрос заказчика")
     supplied = json.loads(request.body)
-    reader = CardReader(request.bitrix24_account)
+    reader = SalesStageReader(request.bitrix24_account)
     data, _ = reader.load(item_id)
     if supplied.get("revision") != data["revision"]:
         raise ContractError("Карточка изменилась. Загрузите её заново.", 409, code="card_changed")
@@ -114,7 +114,7 @@ def customer_details(request, item_id):
 @require_GET
 @contracts_access
 def asset(request, item_id, asset_id):
-    reader = CardReader(request.bitrix24_account)
+    reader = SalesStageReader(request.bitrix24_account)
     data, assets = reader.load(item_id)  # Rechecks this user's rights on every request.
     with tempfile.TemporaryDirectory(prefix="contract-preview-") as tmp:
         if asset_id.startswith("scheme-"):
@@ -137,11 +137,8 @@ def generate(request, item_id):
     if len(request.body) > 32768:
         raise ContractError("Слишком большой запрос")
     supplied = json.loads(request.body)
-    data, assets = CardReader(request.bitrix24_account).load(item_id)
-    if not data["eligible"]:
-        raise ContractError(
-            "Формирование доступно на этапе «Договор + предоплата»", 409, code="wrong_stage"
-        )
+    reader = SalesStageReader(request.bitrix24_account)
+    data, assets = reader.load(item_id)
     if supplied.get("revision") != data["revision"]:
         raise ContractError(
             "Карточка изменилась. Обновите данные и подтвердите их повторно.",
@@ -150,7 +147,7 @@ def generate(request, item_id):
         )
     passport_pending = definition(supplied.get("template"))["customer_type"] == "company"
     if not passport_pending:
-        customer.check_selection(CardReader(request.bitrix24_account), item_id, supplied)
+        customer.check_selection(reader, item_id, supplied)
     values = {**supplied, "passport_pending": passport_pending}
     validate(values, passport_pending=passport_pending)
     ids = supplied.get("attachment_ids")
