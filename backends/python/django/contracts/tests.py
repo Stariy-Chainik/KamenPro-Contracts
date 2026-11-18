@@ -346,6 +346,30 @@ class ReaderTests(SimpleTestCase):
         card = self.material_card(["5637"], field_override={"items": [{"ID": "5637", "VALUE": "Кварцевый агломерат"}]})
         self.assertEqual(card["material_code"], "quartz")
 
+    def test_contract_date_uses_the_mapped_sales_field_and_preserves_its_calendar_day(self):
+        code = "UF_CRM_7_1742470871329"
+        duplicate = "UF_CRM_25_1754665161"
+        fields = {**FIELDS, code: {"title": "Дата договора", "type": "date"},
+                  duplicate: {"title": "Дата договора", "type": "date"}}
+        self.item.update({duplicate: "2026-11-18", "createdTime": "2026-01-01"})
+        reader = CardReader(self.account)
+        with override_settings(CONTRACTS_FIELD_MAP={"date": code}), patch.object(reader, "schema", return_value=fields):
+            for raw, expected in (("2026-11-17T00:00:00+03:00", "2026-11-17"),
+                                  ("2026-11-19", "2026-11-19"), (None, ""), ("2026-02-30", "")):
+                with self.subTest(raw=raw):
+                    self.item[code] = raw
+                    self.assertEqual(reader.load(14551)[0]["date"], expected)
+
+    def test_measurement_address_is_independent_of_delivery(self):
+        self.item["UF_delivery_type"] = "Самовывоз"
+        for source, expected in (("  Самовывоз|;|123", ""), ("САМОВЫВОЗ.", ""), ("", ""),
+                                 ("Тестовая ул., 5 (самовывоз)|;|123", "Тестовая ул., 5 (самовывоз)")):
+            with self.subTest(source=source):
+                self.item["UF_address"] = source
+                card, _ = CardReader(self.account).load(14551)
+                self.assertEqual(card["address"], expected)
+                self.assertEqual(card["delivery_type"], "Самовывоз")
+
     def test_address_metadata_and_messenger_email_do_not_enter_contract(self):
         self.item["UF_address"] = "Тестовый объект|;|123"
         reader = CardReader(self.account)

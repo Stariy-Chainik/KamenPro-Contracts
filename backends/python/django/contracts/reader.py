@@ -7,6 +7,7 @@ import re
 from django.conf import settings
 from django.core.cache import cache
 
+from .card_fields import iso_date, object_address
 from .catalog import ContractError
 from .payment_rules import method_code, payment_from_fields
 from .materials import REFERENCE_PROFILES, material_code, reference_label
@@ -15,6 +16,7 @@ from .customer import context as customer_context, contact_ids
 READ_METHODS = frozenset({"crm.item.get", "crm.item.list", "crm.item.fields", "crm.status.list", "crm.contact.get", "crm.requisite.list", "crm.address.list"})
 LABELS = {
     "number": ("Номер договора",),
+    "date": ("Дата договора",),
     "amount": ("Стоимость договора",),
     "customer": ("Клиент по договору",),
     "address": ("Адрес замера",),
@@ -224,12 +226,12 @@ class CardReader:
         card = {
             "source_id": identifier,
             "number": text("number"),
-            "date": "",
+            "date": iso_date(text("date")),
             **person,
             "contacts": contacts,
             "default_contact_id": default_contact,
             "contacts_incomplete": contacts_incomplete,
-            "address": text("address").split("|;|", 1)[0].strip(),
+            "address": object_address(text("address")),
             "amount": text("amount"),
             "min_days": text("min_days") or "",
             "max_days": "",

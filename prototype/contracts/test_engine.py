@@ -120,6 +120,17 @@ class HarnessTests(unittest.TestCase):
                 self.assertEqual(response.read(), b'ZIP')
             self.assertEqual(build.call_args.args[2], [self.server.assets['0']])
 
+    def test_saved_card_prefills_date_and_discards_pickup_address_marker(self):
+        request = Request(self.base + '/local-contracts/card', headers={'Authorization': 'Bearer ' + self.server.token()})
+        for fields, expected in (({}, ('', '')), (
+            {'date': '2026-11-17T00:00:00+03:00', 'address': 'самовывоз|;|123'}, ('2026-11-17', '')
+        )):
+            with self.subTest(fields=fields):
+                self.server.config['fields'] = fields
+                with urlopen(request) as response:
+                    card = json.load(response)
+                self.assertEqual((card['date'], card['address']), expected)
+
     def test_material_recommendations_follow_snapshot_not_stale_code(self):
         self.server.catalog['templates'].append({'id': 'preliminary-quartz', 'variants': {'1': 'test.docx'}})
         for label, code in (('Акриловый камень', 'acrylic'), ('Кварцевый агломерат', 'quartz'), ('Натуральный камень', 'natural'), ('', '')):

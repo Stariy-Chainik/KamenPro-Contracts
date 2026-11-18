@@ -334,13 +334,12 @@ async function loadCard(fromLive = false) {
     lookupId.value = String(card.value.source_id)
     selectedContact.value = card.value.default_contact_id ? String(card.value.default_contact_id)
       : card.value.contacts?.length ? '' : 'manual'
-    for (const key of ['number', 'customer', 'phone', 'email', 'address', 'amount', 'scheme', 'method'] as const) {
+    for (const key of ['number', 'date', 'customer', 'phone', 'email', 'address', 'amount', 'scheme', 'method'] as const) {
       Object.assign(form, { [key]: card.value[key] })
     }
     const days = (value: unknown) => Number.isInteger(Number(value)) && Number(value) > 0 ? Number(value) : undefined
     form.min_days = days(card.value.min_days)
     form.max_days = days(card.value.max_days)
-    form.date = ''
     form.passport = ''
     form.issued_by = ''
     form.issued_date = ''
@@ -472,7 +471,7 @@ onUnmounted(() => {
               <B24Button v-if="cardIdentifier(selectedContact) && chosenTemplate" :label="t('contracts.customerData.reload')" color="air-secondary" :disabled="customerLoading" class="mb-4" @click="loadCustomer(Number(selectedRequisite) || 0, selectedRequisite === '0')" />
             </template>
             <div class="grid gap-4 md:grid-cols-2">
-              <B24FormField v-for="key in fields" :key="key" :label="t(`contracts.fields.${key}`)" :required="key !== 'email'">
+              <B24FormField v-for="key in fields" :key="key" :label="t(`contracts.fields.${key}`)" :help="key === 'address' ? t('contracts.addressHelp') : undefined" :required="key !== 'email'">
                 <B24Input v-model="form[key]" :disabled="customerLoading && (personFields as readonly string[]).includes(key)" :type="key === 'date' || key === 'issued_date' ? 'date' : 'text'" :autocomplete="key.startsWith('issued') || key === 'passport' || key === 'registration' ? 'off' : undefined" class="w-full" />
               </B24FormField>
               <B24FormField :label="t('contracts.minDays')"><B24InputNumber v-model="form.min_days" :min="1" :max="365" /></B24FormField>

@@ -43,6 +43,7 @@ export type ContractCard = {
   templates?: ContractTemplate[]
   source_id: number
   number: string
+  date: string
   customer: string
   phone: string
   email: string

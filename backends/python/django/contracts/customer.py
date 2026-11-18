@@ -1,10 +1,10 @@
 """Contact-bound, uncached identity reads. Never persist passport fields."""
 
-from datetime import date, datetime
 import hashlib
 import json
 import re
 
+from .card_fields import iso_date
 from .catalog import ContractError
 
 PASSPORT_FIELDS = ("passport", "issued_by", "issued_date", "registration")
@@ -66,17 +66,6 @@ def context(reader, item, customer_value):
     choices = [{"id": identifier, "name": value["customer"], "phone": value["phone"]}
                for identifier, value in rows.items()]
     return choices, default, rows.get(default, {"customer": "", "phone": "", "email": ""}), incomplete
-
-
-def iso_date(value):
-    text = str(value or "").strip()
-    try:
-        return date.fromisoformat(text[:10]).isoformat()
-    except ValueError:
-        try:
-            return datetime.strptime(text, "%d.%m.%Y").date().isoformat()
-        except ValueError:
-            return ""
 
 
 def load(reader, item_id, selected_contact, selected_requisite=0):
