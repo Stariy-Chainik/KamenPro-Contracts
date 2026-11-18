@@ -147,7 +147,8 @@ def generate(request, item_id):
             code="card_changed",
         )
     check_card_payment(data, supplied)
-    passport_pending = definition(supplied.get("template"))["customer_type"] == "company"
+    selected = definition(supplied.get("template"), card_material=data["material_code"])
+    passport_pending = selected["customer_type"] == "company"
     if not passport_pending:
         customer.check_selection(reader, item_id, supplied)
     values = {**supplied, "passport_pending": passport_pending}

@@ -21,10 +21,16 @@ COMPANY_FIELDS = (
 )
 
 
-def definition(identifier):
+def matches_card_material(template_material, card_material):
+    return card_material not in ("acrylic", "quartz") or template_material == card_material
+
+
+def definition(identifier, *, card_material=""):
     entry = next((entry for entry in DEFINITIONS if entry["id"] == identifier), None)
     if entry is None:
         raise ValueError("Шаблон не входит в проверенный набор")
+    if not matches_card_material(entry["material"], card_material):
+        raise ValueError("Выберите шаблон для материала из карточки")
     return entry
 
 
@@ -63,6 +69,7 @@ def template_choices(entries, material, delivery_type="", scheme=""):
         for entry in entries
     ]
     templates = [template for template in templates if template["available_variants"]
+                 and matches_card_material(template["material"], material)
                  and (not scheme or scheme in template["payment_schedules"])]
     templates.sort(key=lambda template: not template["recommended"])
     recommended = [template["id"] for template in templates if template["recommended"]]

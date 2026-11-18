@@ -140,7 +140,21 @@ class HarnessTests(unittest.TestCase):
                 with urlopen(request) as response:
                     card = json.load(response)
                 self.assertEqual(card['material_code'], code)
+                if code in ('acrylic', 'quartz'):
+                    self.assertEqual([t['material'] for t in card['templates']], [code])
                 self.assertEqual([t['material'] for t in card['templates'] if t['recommended']], [code] if code in ('acrylic', 'quartz') else [])
+
+    def test_generation_filters_by_snapshot_material_even_when_submitted_template_exists(self):
+        self.server.config['fields'] = {'material': 'Кварцевый агломерат', 'material_code': 'acrylic'}
+        self.server.assets['0'] = Path(self.tmp.name) / 'page.png'
+        request = Request(self.base + '/local-contracts/generate', data=json.dumps({
+            **valid_data(), 'template': 'preliminary-acrylic', 'attachment_ids': ['0'],
+        }).encode(), headers={'Origin': 'http://127.0.0.1:3020', 'Authorization': 'Bearer ' + self.server.token()})
+        with patch('prototype.contracts.server.build_archive') as build:
+            with self.assertRaises(HTTPError) as err:
+                urlopen(request)
+            self.assertEqual(err.exception.code, 400)
+            build.assert_not_called()
 
     def test_unknown_template_and_mismatched_scheme_fail_before_build(self):
         self.server.assets['0'] = Path(self.tmp.name) / 'some.png'

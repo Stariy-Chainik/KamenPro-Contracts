@@ -278,7 +278,7 @@ class Handler(BaseHTTPRequestHandler):
             entry = next((entry for entry in self.server.catalog['templates'] if entry['id'] == data.get('template')), None)
             if not entry:
                 raise ValueError('Выбранный шаблон недоступен')
-            selected_definition = definition(entry['id'])
+            selected_definition = definition(entry['id'], card_material=material_code(snapshot.get('material', '')))
             passport_pending = selected_definition['customer_type'] == 'company'
             if self.server.live and not passport_pending:
                 from backends.python.django.contracts import customer

@@ -577,6 +577,17 @@ class ViewsTests(SimpleTestCase):
         self.assertEqual(response.status_code, 400)
         build.assert_not_called()
 
+    def test_generation_rejects_other_material_even_if_the_manager_form_supplies_it(self):
+        self.item["UF_material"] = "Кварцевый агломерат"
+        card = self.client.get(self.url).json()
+        self.assertEqual(card["templates"], [])  # This test catalog contains acrylic only.
+        data = {**form(), "revision": card["revision"], "material_code": "acrylic",
+                "attachment_ids": ["UF_specifications:10"]}
+        with patch("contracts.views.build_archive") as build:
+            response = self.client.post(self.url + "/generate", data, content_type="application/json")
+        self.assertEqual(response.status_code, 400)
+        build.assert_not_called()
+
     def test_stale_customer_requisites_block_document_generation(self):
         data = {**form(), "revision": self.client.get(self.url).json()["revision"],
                 "contact_id": 17, "requisite_id": 0, "customer_revision": "stale"}

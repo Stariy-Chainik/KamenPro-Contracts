@@ -136,7 +136,7 @@ class TemplateFamiliesTests(SimpleTestCase):
             self.assertEqual(result["suggested_template"], "pickup-" + material)
             self.assertEqual([t["id"] for t in result["templates"] if t["recommended"]], ["pickup-" + material])
             self.assertEqual(result["templates"][0]["id"], result["suggested_template"])
-            self.assertEqual({t["id"] for t in result["templates"]}, {e["id"] for e in entries})
+            self.assertEqual({t["id"] for t in result["templates"]}, {"turnkey-" + material, "pickup-" + material})
         for delivery in ("", "Доставка", "Доставка или самовывоз"):
             result = template_choices(entries, "quartz", delivery)
             self.assertEqual(result["suggested_template"], "")
@@ -154,13 +154,21 @@ class TemplateFamiliesTests(SimpleTestCase):
             choices = template_choices(entries, "quartz", "Самовывоз", scheme)
             self.assertEqual(choices["suggested_template"], expected)
             self.assertEqual([item["id"] for item in choices["templates"] if item["recommended"]], [expected])
-            self.assertTrue(all(scheme in item["payment_schedules"] for item in choices["templates"]))
+            self.assertTrue(all(scheme in item["payment_schedules"] and item["material"] == "quartz"
+                                for item in choices["templates"]))
             if scheme != "50/20/20/10":
                 self.assertFalse(any(t["kind"] == "preliminary" for t in choices["templates"]))
         for tpl, scheme in [("preliminary-acrylic", "70/30"), ("pickup-quartz", "100"),
                             ("company-quartz", "50/20/20/10")]:
             with self.assertRaises(ValueError):
                 validate({**family_form(tpl), "scheme": scheme}, passport_pending=True)
+
+    def test_missing_material_keeps_manual_selection_and_missing_match_has_no_fallback(self):
+        entries = [{"id": "pickup-acrylic", "variants": {"1": "available.docx"}}]
+        self.assertEqual(template_choices(entries, "quartz", "Самовывоз", "70/30")["templates"], [])
+        manual = template_choices(entries, "", "Самовывоз", "70/30")
+        self.assertEqual([item["id"] for item in manual["templates"]], ["pickup-acrylic"])
+        self.assertEqual(manual["suggested_template"], "")
 
     def test_only_reviewed_families_and_source_variants_are_registered(self):
         self.assertEqual(len(DEFINITIONS), 8)
