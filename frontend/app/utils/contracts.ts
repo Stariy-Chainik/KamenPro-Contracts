@@ -166,5 +166,5 @@ export async function contractErrorKey(error: unknown): Promise<string> {
     if (data instanceof Blob) data = JSON.parse(await data.text())
   } catch { return 'failed' }
   if (!data || typeof data !== 'object' || !('code' in data)) return 'failed'
-  return ({ card_changed: 'cardChanged', customer_changed: 'customerChanged', wrong_stage: 'stageChanged' } as Record<string, string>)[String(data.code)] ?? 'failed'
+  return ({ assembly_busy: 'assemblyBusy', card_changed: 'cardChanged', customer_changed: 'customerChanged', wrong_stage: 'stageChanged' } as Record<string, string>)[String(data.code)] ?? 'failed'
 }

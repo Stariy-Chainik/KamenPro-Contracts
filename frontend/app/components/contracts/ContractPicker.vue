@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { desktopContractUrl, readContractHandoff, type ContractHandoff } from '~/utils/contractHandoff'
+import { readContractHandoff, type ContractHandoff } from '~/utils/contractHandoff'
 import type { ContractList, ContractListItem } from '~/utils/contracts'
 
 const props = defineProps<{ mode: 'local' | 'portal', disabled: boolean, embedded?: boolean }>()
-const emit = defineEmits<{ open: [ids: number[]], snapshot: [], embed: [url: string] }>()
+const emit = defineEmits<{ open: [ids: number[]], snapshot: [] }>()
 const { t } = useI18n()
 const api = useApiStore()
 const live = ref(false)
@@ -17,12 +17,8 @@ function toggle(id: number, value: boolean | 'indeterminate') {
   checked.value = checked.value.filter(previous => previous !== id)
   if (value === true) checked.value.push(id)
 }
-const portal = ref('')
-const employee = ref(0)
 const handoffError = ref(false)
 const handoffNotice = ref('')
-const desktopUrl = computed(() => checked.value.length && employee.value && portal.value
-  ? desktopContractUrl({ portal: portal.value, employee: employee.value, cards: checked.value }) : undefined)
 const columns = computed(() => [
   { accessorKey: 'id', header: t('contracts.picker.id') },
   { accessorKey: 'title', header: t('contracts.picker.card') },
@@ -39,10 +35,6 @@ async function refresh(append = false) {
     const page = props.mode === 'portal'
       ? await api.listContractCards(before)
       : await api.localContractCall<ContractList>('cards' + (before ? `?before=${before}` : ''))
-    if (props.mode === 'portal') {
-      portal.value = page.portal ?? ''
-      employee.value = page.employee ?? 0
-    }
     const previous = append ? items.value : []
     items.value = [...previous, ...page.items.filter(item => !previous.some(old => old.id === item.id))]
     nextBefore.value = page.next_before
@@ -135,8 +127,7 @@ onMounted(async () => {
         </B24Table>
       </div>
       <B24Button v-if="nextBefore" :label="t('contracts.picker.more')" color="air-secondary" class="mt-4" :loading="listing" :disabled="disabled || listing" @click="refresh(true)" />
-      <B24Button v-if="mode === 'portal'" :label="t('contracts.picker.openInline', { count: checked.length })" :disabled="disabled || listing || !desktopUrl" color="air-primary" class="mt-4" @click="desktopUrl && emit('embed', desktopUrl)" />
-      <B24Button v-else :label="t('contracts.picker.prepareSelected', { count: checked.length })" :disabled="disabled || listing || !checked.length" color="air-primary" class="mt-4" @click="emit('open', [...checked])" />
+      <B24Button :label="t(mode === 'portal' ? 'contracts.picker.openInline' : 'contracts.picker.prepareSelected', { count: checked.length })" :disabled="disabled || listing || !checked.length" color="air-primary" class="mt-4" @click="emit('open', [...checked])" />
     </template>
     <template v-else>
       <B24Alert :title="error || t('contracts.picker.offline')" color="air-secondary" class="mb-4" />

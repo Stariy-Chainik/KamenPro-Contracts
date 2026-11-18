@@ -5,7 +5,16 @@ services:
       NUXT_PUBLIC_CONTRACTS_ENABLED: '1'
       NUXT_PUBLIC_CONTRACTS_PILOT_USER_ID: ${CONTRACTS_PILOT_USER_ID:?Set the Bitrix24 ID of the tester}
   api-python:
+    tmpfs:
+      - /run/contracts-tmp:rw,nosuid,nodev,mode=0700,size=384m
+    volumes:
+      - ${CONTRACTS_CATALOG_DIR:?Set the private prepared catalog directory}:/run/contracts-catalog:ro
     environment:
+      CONTRACTS_DATA_DIR: /run/contracts-catalog
+      CONTRACTS_WORK_DIR: /run/contracts-tmp/jobs
+      CONTRACTS_SERVER_ASSEMBLY: '1'
+      TMPDIR: /run/contracts-tmp
+      GUNICORN_CMD_ARGS: --workers 1 --threads 4 --timeout 180 --graceful-timeout 150
       CONTRACTS_ENABLED: '1'
       CONTRACTS_PILOT_USER_ID: ${CONTRACTS_PILOT_USER_ID:?Set the Bitrix24 ID of the tester}
       CONTRACTS_PORTAL_DOMAIN: kamenpro.bitrix24.ru

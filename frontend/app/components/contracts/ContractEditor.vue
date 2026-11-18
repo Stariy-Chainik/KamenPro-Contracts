@@ -3,7 +3,7 @@ import ContractPicker from './ContractPicker.vue'
 import type { Attachment, ContractCard, ContractForm, CustomerDetails } from '~/utils/contracts'
 import { balanceLabelKey, cardIdentifier, companyFields, contractErrorKey, contractIssues, paymentAmounts, recommendedTemplates, reconcileAttachments } from '~/utils/contracts'
 
-defineProps<{ embedded?: boolean }>()
+const props = withDefaults(defineProps<{ mode?: 'local' | 'portal', embedded?: boolean }>(), { mode: 'local' })
 
 const lookupId = ref('')
 const initializing = ref(true)
@@ -84,6 +84,20 @@ const canGenerate = computed(() => loaded.value && issues.value.length === 0 && 
 const librarySchemes = computed(() => {
   const material = card.value?.templates?.find(item => item.id === template.value)?.material || card.value?.material_code
   return (card.value?.schemes ?? []).filter(item => item.material === material || !item.material)
+})
+// Fetch library previews only when the manager opens the windowsill options.
+watch([product, librarySchemes], async ([kind, schemes], _, onCleanup) => {
+  if (props.mode !== 'portal' || kind !== 'window') return
+  let active = true
+  onCleanup(() => { active = false })
+  for (const item of schemes) {
+    if (!active) return
+    if (item.preview) continue
+    try {
+      const blob = await request<Blob>(`assets/${encodeURIComponent(item.id)}`)
+      if (active) item.preview = URL.createObjectURL(blob)
+    } catch { if (active) item.previewUnavailable = true }
+  }
 })
 const schemeItems = computed(() => [
   ...(card.value?.attachments ?? []),
@@ -173,7 +187,11 @@ watch([selectedContact, () => chosenTemplate.value?.customer_type], () => {
   if (selectedContact.value === 'manual') customerStatus.value = 'manual'
   else if (selectedContact.value) void loadCustomer()
 })
-const request = api.localContractCall
+async function request<T>(path: string, body?: Record<string, unknown>): Promise<T> {
+  return props.mode === 'portal'
+    ? await api.contractCall<T>(Number(lookupId.value), path, body)
+    : await api.localContractCall<T>(path, body)
+}
 function clearDownload() {
   downloaded.value = false
   if (download.value) URL.revokeObjectURL(download.value)
@@ -282,7 +300,7 @@ async function loadCard(fromLive = false) {
   confirmed.value = false
   templateConfirmed.value = false
   try {
-    if (fromLive) await request('load', { id: cardIdentifier(lookupId.value) })
+    if (fromLive && props.mode === 'local') await request('load', { id: cardIdentifier(lookupId.value) })
     card.value = await request<ContractCard>('card')
     if (fromLive && card.value.source_id !== Number(lookupId.value)) throw new Error('Card changed')
     if (queue.value.length && !card.value.eligible) {
@@ -307,7 +325,7 @@ async function loadCard(fromLive = false) {
     for (const field of companyFields) form[field] = ''
     form.pickup_recipient = ''
     form.pickup_delegate = ''
-    const all = [...card.value.attachments, ...card.value.schemes]
+    const all = props.mode === 'portal' ? card.value.attachments : [...card.value.attachments, ...card.value.schemes]
     for (const item of all) {
       try {
         item.preview = URL.createObjectURL(await request<Blob>(`assets/${encodeURIComponent(item.id)}`))
@@ -328,8 +346,10 @@ async function loadCard(fromLive = false) {
 }
 onMounted(async () => {
   try {
-    if (!import.meta.dev || String(config.public.contractPrototype) !== '1') throw new Error('Local prototype is disabled')
-    await setLocale('ru')
+    if (props.mode === 'local') {
+      if (!import.meta.dev || String(config.public.contractPrototype) !== '1') throw new Error('Local prototype is disabled')
+      await setLocale('ru')
+    }
   } catch (failure) {
     processErrorGlobal(failure)
   } finally {
@@ -354,8 +374,8 @@ onUnmounted(() => {
     <template #body>
       <B24Alert v-if="busy" :title="t('contracts.working')" class="mx-auto mb-4 max-w-5xl" />
       <div class="mx-auto w-full min-w-0 max-w-5xl space-y-5 pb-12" :inert="busy" :aria-busy="busy">
-        <B24Alert color="air-primary" :title="t('contracts.localTitle')" :description="t('contracts.localDescription')" />
-        <ContractPicker v-if="!initializing && pickerVisible" mode="local" :embedded="embedded" :disabled="busy || retrieving" @open="openSelection" @snapshot="openSnapshot" />
+        <B24Alert color="air-primary" :title="t(mode === 'portal' ? 'contracts.readOnlyTitle' : 'contracts.localTitle')" :description="t(mode === 'portal' ? 'contracts.readOnlyDescription' : 'contracts.localDescription')" />
+        <ContractPicker v-if="!initializing && pickerVisible" :mode="mode" :embedded="embedded" :disabled="busy || retrieving" @open="openSelection" @snapshot="openSnapshot" />
         <B24Button v-if="!embedded && loaded && !pickerVisible" :label="t('contracts.picker.back')" color="air-secondary" @click="pickerVisible = true" />
         <B24Button v-if="loaded && pickerVisible" :label="t('contracts.picker.returnTo', { id: card?.source_id })" color="air-secondary" @click="pickerVisible = false" />
         <B24Alert v-if="loaded && !pickerVisible && card?.stage && !card.eligible" :title="t('contracts.snapshotStage', { stage: card.stage })" color="air-secondary" />
@@ -450,7 +470,7 @@ onUnmounted(() => {
             <template #header><h2 class="text-lg font-semibold">{{ t('contracts.attachments') }}</h2></template>
             <p class="mb-4 text-sm">{{ t('contracts.attachmentHelp') }}</p>
             <B24Alert v-if="!attachments.some(item => item.included && item.role === 'executive')" :title="t('contracts.executiveMissing')" color="air-secondary" class="mb-4" />
-            <B24FormField :label="t('contracts.uploadExecutive')" :help="t('contracts.uploadHelp')" class="mb-4">
+            <B24FormField v-if="mode === 'local'" :label="t('contracts.uploadExecutive')" :help="t('contracts.uploadHelp')" class="mb-4">
               <B24Input type="file" accept="image/jpeg,image/png" :disabled="busy" @change="uploadExecutive" />
             </B24FormField>
             <div class="grid gap-3 md:grid-cols-2">

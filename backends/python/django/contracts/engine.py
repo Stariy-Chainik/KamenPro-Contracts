@@ -5,7 +5,9 @@ from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from io import BytesIO
 from pathlib import Path
+import os
 import re
+import signal
 import shutil
 import subprocess
 import tempfile
@@ -349,9 +351,9 @@ def convert_pdf(docx, target):
     executable = shutil.which("soffice")
     if not executable:
         raise ValueError("Для PDF требуется LibreOffice (soffice)")
-    with tempfile.TemporaryDirectory(prefix="kamenpro-convert-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="kamenpro-convert-", dir=Path(target).parent) as tmp:
         profile = Path(tmp) / "profile"
-        result = subprocess.run(
+        with subprocess.Popen(
             [
                 executable,
                 "-env:UserInstallation=" + profile.as_uri(),
@@ -362,17 +364,28 @@ def convert_pdf(docx, target):
                 tmp,
                 str(Path(docx).resolve()),
             ],
-            capture_output=True,
-            timeout=120,
-        )
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            env={**os.environ, "TMPDIR": tmp, "XDG_CACHE_HOME": tmp},
+        ) as process:
+            try:
+                status = process.wait(timeout=90)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.wait()
+                raise ValueError("Истекло время формирования PDF") from None
         pdf = Path(tmp) / (Path(docx).stem + ".pdf")
-        if result.returncode or not pdf.exists():
+        if status or not pdf.exists():
             raise ValueError("Не удалось сформировать PDF")
         shutil.copyfile(pdf, target)
 
 
-def build_archive(template, data, assets, *, passport_pending=False):
-    with tempfile.TemporaryDirectory(prefix="kamenpro-contract-") as tmp:
+def build_archive(template, data, assets, *, passport_pending=False, work_dir=None):
+    with tempfile.TemporaryDirectory(prefix="kamenpro-contract-", dir=work_dir) as tmp:
         docx, pdf = Path(tmp) / "contract.docx", Path(tmp) / "contract.pdf"
         build_docx(template, data, assets, docx, passport_pending=passport_pending)
         convert_pdf(docx, pdf)

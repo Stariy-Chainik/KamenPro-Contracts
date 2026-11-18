@@ -336,7 +336,7 @@ class ReaderTests(SimpleTestCase):
 
 @override_settings(
     CONTRACTS_ENABLED=True,
-    CONTRACTS_TEST_SERVER_ASSEMBLY=True,
+    CONTRACTS_SERVER_ASSEMBLY=True,
     CONTRACTS_PORTAL_DOMAIN="test.bitrix24.ru",
     CONTRACTS_ENTITY_TYPE_ID=1038,
     CONTRACTS_FIELD_MAP={},
@@ -349,7 +349,7 @@ class ViewsTests(SimpleTestCase):
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        configuration = override_settings(CONTRACTS_DATA_DIR=self.tmp.name)
+        configuration = override_settings(CONTRACTS_DATA_DIR=self.tmp.name, CONTRACTS_WORK_DIR=self.root / "jobs")
         configuration.enable()
         self.addCleanup(configuration.disable)
         document = Document()
@@ -401,8 +401,8 @@ class ViewsTests(SimpleTestCase):
         self.account.b24_user_id = 32
         self.assertEqual(self.client.get(self.url).status_code, 200)
 
-    @override_settings(CONTRACTS_TEST_SERVER_ASSEMBLY=False)
-    def test_portal_cannot_generate_or_read_card_to_assemble(self):
+    @override_settings(CONTRACTS_SERVER_ASSEMBLY=False)
+    def test_disabled_assembly_rejects_generation_before_reading_card(self):
         with patch("contracts.views.build_archive") as build:
             response = self.client.post(self.url + "/generate", {}, content_type="application/json")
             self.assertEqual(response.status_code, 403)
@@ -514,6 +514,29 @@ class ViewsTests(SimpleTestCase):
         self.assertEqual(response["Content-Type"], "application/zip")
         self.assertFalse(build.call_args.kwargs["passport_pending"])
         self.assertFalse(build.call_args.args[2][0].exists())
+
+    def test_failed_or_overlapping_jobs_leave_no_private_files(self):
+        from .workspace import assembly_workspace
+
+        data = {**form(), "revision": self.client.get(self.url).json()["revision"],
+                "attachment_ids": ["UF_specifications:10"]}
+        root = self.root / "jobs"
+        orphan = root / "assembly-interrupted"
+        orphan.mkdir(parents=True)
+        (orphan / "contract.docx").touch()
+        with assembly_workspace(root) as active:
+            self.assertFalse(orphan.exists())
+            response = self.client.post(self.url + "/generate", data, content_type="application/json")
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.json()["code"], "assembly_busy")
+            self.assertTrue(active.exists())
+        buffer = BytesIO()
+        Image.new("RGB", (20, 40), "white").save(buffer, format="PNG")
+        with patch("contracts.views.download", return_value=buffer.getvalue()), patch(
+                "contracts.views.build_archive", side_effect=ValueError("conversion failed")):
+            response = self.client.post(self.url + "/generate", data, content_type="application/json")
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(list(root.iterdir()))
 
     def test_schemes_follow_approved_template_when_crm_material_is_unresolved(self):
         catalog_path = self.root / "catalog.json"

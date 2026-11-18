@@ -17,6 +17,7 @@ from settings import logger
 from .catalog import Catalog, ContractError
 from .engine import build_archive, validate
 from .files import MAX_PAGES, MAX_TOTAL_BYTES, download, materialize, preview
+from .workspace import assembly_workspace
 from .reader import CardReader
 from . import customer
 from .definitions import definition
@@ -87,6 +88,7 @@ def cards(request):
 def card(request, item_id):
     data, _ = CardReader(request.bitrix24_account).load(item_id)
     data.update(Catalog().public(data["material_code"]))
+    data["read_at"] = timezone.now().isoformat()
     data["max_days"] = ""  # Set from the manager's chosen template, never card title.
     data["passport_pending"] = False
     return no_store(JsonResponse(data))
@@ -130,9 +132,8 @@ def asset(request, item_id, asset_id):
 @require_POST
 @contracts_access
 def generate(request, item_id):
-    # Kept for isolated assembly regression tests. Portal traffic only picks records.
-    if not settings.CONTRACTS_TEST_SERVER_ASSEMBLY:
-        raise ContractError("Договор формируется на компьютере сотрудника", 403)
+    if not settings.CONTRACTS_SERVER_ASSEMBLY:
+        raise ContractError("Серверная сборка договоров выключена", 403)
     if len(request.body) > 32768:
         raise ContractError("Слишком большой запрос")
     supplied = json.loads(request.body)
@@ -163,7 +164,7 @@ def generate(request, item_id):
         raise ContractError("Для подоконников выберите одну схему")
     if not is_window and (chosen_scheme or any(str(key).startswith("scheme-") for key in ids)):
         raise ContractError("Схема стяжки применяется только к подоконникам")
-    with tempfile.TemporaryDirectory(prefix="contract-files-") as tmp:
+    with assembly_workspace(settings.CONTRACTS_WORK_DIR) as tmp:
         paths = []
         total_bytes = 0
         for index, key in enumerate(ids):
@@ -181,7 +182,7 @@ def generate(request, item_id):
             paths.extend(materialize(raw, Path(tmp), f"attachment-{index}"))
             if len(paths) > MAX_PAGES:
                 raise ContractError("В приложениях допускается не более 40 страниц")
-        archive = build_archive(template, values, paths, passport_pending=passport_pending)
+        archive = build_archive(template, values, paths, passport_pending=passport_pending, work_dir=tmp)
     logger.info(
         "Contract generated for local download",
         context={
@@ -196,5 +197,6 @@ def generate(request, item_id):
         },
     )
     result = HttpResponse(archive, content_type="application/zip")
+    result["X-Accel-Buffering"] = "no"
     result["Content-Disposition"] = 'attachment; filename="contract.zip"'
     return no_store(result)

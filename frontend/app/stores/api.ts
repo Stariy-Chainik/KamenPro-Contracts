@@ -217,6 +217,18 @@ export const useApiStore = defineStore(
       retry: 0
     })
 
+    const contractCall = async <T>(itemId: number, path: string, body?: Record<string, unknown>): Promise<T> => {
+      const suffix = path === 'card' ? '' : `/${path}`
+      return await $api<T>(`/api/contracts/cards/${itemId}${suffix}`, {
+        method: body ? 'POST' : 'GET',
+        headers: authHeaders(),
+        ...(body ? { body } : {}),
+        ...(path === 'generate' || path.startsWith('assets/') ? { responseType: 'blob' as const } : {}),
+        timeout: path === 'generate' ? 180000 : 60000,
+        retry: 0
+      }) as T
+    }
+
     // Separate loopback worker: token remains in memory and never replaces portal JWT.
     let localContractToken = ''
     const localContractCall = async <T>(path: string, body?: Record<string, unknown>): Promise<T> => {
@@ -241,6 +253,7 @@ export const useApiStore = defineStore(
     return {
       tokenJWT,
       listContractCards,
+      contractCall,
       localContractCall,
       isInitTokenJWT,
       checkHealth,
