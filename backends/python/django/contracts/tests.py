@@ -17,7 +17,7 @@ from .engine import build_docx
 from .files import approved_url, materialize
 from .reader import CardReader, LABELS
 from .definitions import definition, public_definition
-from .materials import PROFILE, reference_label
+from .materials import DELIVERY_PROFILE, PROFILE, reference_label
 
 FIELDS = {
     f"UF_{name}": {
@@ -296,6 +296,25 @@ class ReaderTests(SimpleTestCase):
             with self.subTest(index=index, wrong=wrong):
                 self.assertEqual(reference_label(*args), "")
         self.assertEqual(self.material_card(["5637"])["material_code"], "")
+
+    def test_pickup_comes_only_from_the_verified_delivery_field(self):
+        self.account.domain = DELIVERY_PROFILE["domain"]
+        key = DELIVERY_PROFILE["field"]
+        fields = {**FIELDS, key: {"title": "Тип доставки", "type": "iblock_element",
+                                  "settings": {"IBLOCK_ID": 89}}}
+        self.item.update(title="Самовывоз", UF_address="Самовывоз", UF_delivery_type="Самовывоз")
+        reader = CardReader(self.account)
+        with override_settings(CONTRACTS_FIELD_MAP={"delivery_type": key}), patch.object(reader, "schema", return_value=fields):
+            for value, expected in ((11411, "Самовывоз"), ([11411], "Самовывоз"), ("", ""), (11412, ""), ([11411, 11412], "")):
+                with self.subTest(value=value):
+                    self.item[key] = value
+                    self.assertEqual(reader.load(14551)[0]["delivery_type"], expected)
+            self.item[key] = 11411
+            fields[key]["items"] = [{"ID": "11411", "VALUE": "Доставка"}]
+            self.assertEqual(reader.load(14551)[0]["delivery_type"], "Доставка")
+            del fields[key]["items"]
+            fields[key]["settings"]["IBLOCK_ID"] = 9999
+            self.assertEqual(reader.load(14551)[0]["delivery_type"], "")
 
     def test_material_metadata_takes_priority_over_verified_dictionary(self):
         self.account.domain = PROFILE["domain"]

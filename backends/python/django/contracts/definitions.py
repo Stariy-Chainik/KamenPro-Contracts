@@ -26,7 +26,7 @@ def definition(identifier):
     return entry
 
 
-def public_definition(entry, available_variants, material=""):
+def public_definition(entry, available_variants, material="", *, pickup=False):
     return {
         key: entry[key]
         for key in (
@@ -41,7 +41,7 @@ def public_definition(entry, available_variants, material=""):
             "payment_methods",
         )
     } | {
-        "recommended": entry["material"] == material,
+        "recommended": entry["material"] == material and (not pickup or entry["kind"] == "pickup"),
         "available_variants": sorted(set(available_variants) & set(entry["sources"])),
         "pickup_power_of_attorney": entry.get("pickup_power_of_attorney", False),
         "balance_moments": {
@@ -49,4 +49,19 @@ def public_definition(entry, available_variants, material=""):
             for variant, moment in entry.get("balance_moments", {}).items()
             if variant in available_variants
         },
+    }
+
+
+def template_choices(entries, material, delivery_type=""):
+    pickup = str(delivery_type).strip().casefold() == "самовывоз"
+    templates = [
+        public_definition(definition(entry["id"]), entry["variants"], material, pickup=pickup)
+        for entry in entries
+    ]
+    templates = [template for template in templates if template["available_variants"]]
+    templates.sort(key=lambda template: not template["recommended"])
+    recommended = [template["id"] for template in templates if template["recommended"]]
+    return {
+        "templates": templates,
+        "suggested_template": recommended[0] if pickup and len(recommended) == 1 else "",
     }

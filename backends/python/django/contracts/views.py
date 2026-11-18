@@ -87,7 +87,7 @@ def cards(request):
 @contracts_access
 def card(request, item_id):
     data, _ = SalesStageReader(request.bitrix24_account).load(item_id)
-    data.update(Catalog().public(data["material_code"]))
+    data.update(Catalog().public(data["material_code"], data["delivery_type"]))
     data["read_at"] = timezone.now().isoformat()
     data["max_days"] = ""  # Set from the manager's chosen template, never card title.
     data["passport_pending"] = False

@@ -425,6 +425,8 @@
     "choose": "Choose",
     "template": "Contract template",
     "preliminaryAcrylic": "Preliminary contract · acrylic",
+    "deliveryFromCard": "Delivery type on the card: {delivery}",
+    "pickupRecommendation": "The delivery type and material match “{template}”. Confirm it or choose another template.",
     "recommendation": "Card material: {material}. Recommended templates are marked; the manager approves the final choice.",
     "templateApproved": "I approve the selected template",
     "data": "Contract and customer details",
@@ -555,7 +557,7 @@
     },
     "materialFromCard": "Material from the card",
     "materialMultiple": "Multiple materials selected",
-    "noRecommendation": "No available template can be recommended for “{material}”. Select the appropriate contract manually.",
+    "noRecommendation": "No template matches the card details. Choose a contract manually.",
     "embedded": {
       "back": "Back to cards",
       "loading": "Opening the local form…",

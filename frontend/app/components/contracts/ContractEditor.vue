@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ContractPicker from './ContractPicker.vue'
 import type { Attachment, ContractCard, ContractForm, CustomerDetails } from '~/utils/contracts'
-import { balanceLabelKey, cardIdentifier, companyFields, contractErrorKey, contractIssues, paymentAmounts, recommendedTemplates, reconcileAttachments } from '~/utils/contracts'
+import { balanceLabelKey, cardIdentifier, companyFields, contractErrorKey, contractIssues, paymentAmounts, reconcileAttachments } from '~/utils/contracts'
 
 const props = withDefaults(defineProps<{ mode?: 'local' | 'portal', embedded?: boolean }>(), { mode: 'local' })
 
@@ -50,13 +50,17 @@ let customerSequence = 0
 const identityFields = ['passport', 'issued_by', 'issued_date', 'registration'] as const
 const personFields = ['customer', 'phone', 'email', ...identityFields] as const
 const chosenTemplate = computed(() => card.value?.templates?.find(item => item.id === template.value))
-const orderedTemplates = computed(() => recommendedTemplates(card.value?.templates ?? [], card.value?.material_code))
+const orderedTemplates = computed(() => card.value?.templates ?? [])
 const materialLabel = computed(() => card.value?.material || t(
   card.value?.material_status === 'multiple' ? 'contracts.materialMultiple'
     : card.value?.material_status === 'unresolved' || card.value?.lookup_warnings?.includes('material') ? 'contracts.unavailable' : 'contracts.empty'
 ))
-const recommendation = computed(() => t(orderedTemplates.value.some(item => item.recommended)
-  ? 'contracts.recommendation' : 'contracts.noRecommendation', { material: materialLabel.value }))
+const recommendation = computed(() => {
+  const suggested = orderedTemplates.value.find(item => item.id === card.value?.suggested_template)
+  if (suggested) return t('contracts.pickupRecommendation', { template: suggested.label })
+  return t(orderedTemplates.value.some(item => item.recommended)
+    ? 'contracts.recommendation' : 'contracts.noRecommendation', { material: materialLabel.value })
+})
 const isCompany = computed(() => chosenTemplate.value?.customer_type === 'company')
 const contactChoices = computed(() => [
   ...(card.value?.contacts ?? []).map(item => ({ label: [item.name, item.phone].filter(Boolean).join(' · ') || t('contracts.customerData.contactFallback', { id: item.id }), value: String(item.id) })),
@@ -325,6 +329,7 @@ async function loadCard(fromLive = false) {
     for (const field of companyFields) form[field] = ''
     form.pickup_recipient = ''
     form.pickup_delegate = ''
+    template.value = card.value.suggested_template || ''
     const all = props.mode === 'portal' ? card.value.attachments : [...card.value.attachments, ...card.value.schemes]
     for (const item of all) {
       try {
@@ -391,6 +396,7 @@ onUnmounted(() => {
             <p v-if="readAt" class="mb-2 text-sm">{{ t('contracts.picker.readAt', { time: readAt }) }}</p>
             <p class="mb-4 text-sm">{{ t('contracts.sourceNote') }}</p>
             <B24Alert :title="t('contracts.materialFromCard')" :description="materialLabel" color="air-primary" class="mb-4" />
+            <p v-if="card?.delivery_type" class="mb-4">{{ t('contracts.deliveryFromCard', { delivery: card.delivery_type }) }}</p>
             <div class="grid gap-4 md:grid-cols-2">
               <B24FormField :label="t('contracts.variant')" :help="chosenTemplate?.available_variants.length === 1 ? t('contracts.oneVariant') : undefined"><B24Select v-model="form.variant" :items="choices.variants" class="w-full" /></B24FormField>
               <B24FormField :label="t('contracts.product')" required><B24Select v-model="product" :items="choices.products" :placeholder="t('contracts.choose')" class="w-full" /></B24FormField>

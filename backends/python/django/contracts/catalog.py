@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from django.conf import settings
-from .definitions import definition, public_definition
+from .definitions import definition, template_choices
 
 
 class ContractError(ValueError):
@@ -31,12 +31,9 @@ class Catalog:
         self.templates = self.data.get("templates", [])
         self.schemes = self.data.get("schemes", [])
 
-    def public(self, material=""):
+    def public(self, material="", delivery_type=""):
         return {
-            "templates": [
-                public_definition(definition(t["id"]), t["variants"], material)
-                for t in self.templates
-            ],
+            **template_choices(self.templates, material, delivery_type),
             "schemes": [
                 {"id": s["id"], "name": s["label"], "material": s["material"], "role": "scheme"}
                 for s in self.schemes

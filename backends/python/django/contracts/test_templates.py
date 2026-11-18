@@ -8,7 +8,7 @@ from django.test import SimpleTestCase
 from docx import Document
 from PIL import Image
 
-from .definitions import DEFINITIONS, definition, public_definition
+from .definitions import DEFINITIONS, definition, public_definition, template_choices
 from .engine import build_docx, validate
 from .preparation import prepare_available, prepare_document
 from .tests import form
@@ -127,6 +127,25 @@ def family_form(identifier):
 
 
 class TemplateFamiliesTests(SimpleTestCase):
+    def test_pickup_preselection_requires_available_material_and_delivery_match(self):
+        entries = [{"id": prefix + material, "variants": {"1": "example.docx"}}
+                   for prefix in ("turnkey-", "pickup-") for material in ("acrylic", "quartz")]
+        for material in ("acrylic", "quartz"):
+            result = template_choices(entries, material, "Самовывоз")
+            self.assertEqual(result["suggested_template"], "pickup-" + material)
+            self.assertEqual([t["id"] for t in result["templates"] if t["recommended"]], ["pickup-" + material])
+            self.assertEqual(result["templates"][0]["id"], result["suggested_template"])
+            self.assertEqual({t["id"] for t in result["templates"]}, {e["id"] for e in entries})
+        for delivery in ("", "Доставка", "Доставка или самовывоз"):
+            result = template_choices(entries, "quartz", delivery)
+            self.assertEqual(result["suggested_template"], "")
+            self.assertEqual([t["id"] for t in result["templates"] if t["recommended"]], ["turnkey-quartz", "pickup-quartz"])
+        entries[-1]["variants"] = {}
+        for material in ("", "quartz", "natural"):
+            result = template_choices(entries, material, "Самовывоз")
+            self.assertEqual(result["suggested_template"], "")
+            self.assertFalse(any(t["recommended"] for t in result["templates"]))
+
     def test_only_reviewed_families_and_source_variants_are_registered(self):
         self.assertEqual(len(DEFINITIONS), 8)
         self.assertEqual(sum(len(entry["sources"]) for entry in DEFINITIONS), 15)

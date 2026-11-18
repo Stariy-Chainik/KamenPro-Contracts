@@ -14,7 +14,7 @@ import time
 from urllib.parse import parse_qs, urlsplit
 
 from .engine import build_archive, payment_from_fields
-from backends.python.django.contracts.definitions import definition, public_definition
+from backends.python.django.contracts.definitions import definition, template_choices
 from backends.python.django.contracts.materials import material_code
 from backends.python.django.contracts.catalog import ContractError
 
@@ -153,7 +153,7 @@ class Handler(BaseHTTPRequestHandler):
             card.setdefault('default_contact_id', None)
             card['material_code'] = material_code(card.get('material', ''))
             card.setdefault('material_status', 'resolved' if card.get('material') else 'unresolved' if 'material' in card.get('lookup_warnings', []) else 'empty')
-            card['templates'] = [public_definition(definition(entry['id']), entry['variants'], card['material_code']) for entry in self.server.catalog['templates'] if entry['variants']]
+            card.update(template_choices(self.server.catalog['templates'], card['material_code'], card.get('delivery_type', '')))
             card['attachments'] = [{'id': key, 'name': self.server.asset_names.get(key, value.name), 'role': 'scheme' if key in self.server.scheme_ids else 'executive' if key in self.server.executive_ids else 'attachment'} for key, value in self.server.assets.items() if key not in self.server.library]
             card['schemes'] = [{'id': key, 'name': value.name, 'role': 'scheme', 'material': 'acrylic' if 'Акрил' in value.name else 'quartz'} for key, value in self.server.library.items()]
             card['read_at'] = self.server.read_at

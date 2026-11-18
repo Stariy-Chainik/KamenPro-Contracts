@@ -32,6 +32,8 @@ export type ContractCard = {
   field_warnings?: string[]
   lookup_warnings?: string[]
   passport_pending?: boolean
+  delivery_type?: string
+  suggested_template?: string
   material_code?: string
   material_status?: 'resolved' | 'empty' | 'unresolved' | 'multiple'
   templates?: ContractTemplate[]
@@ -54,11 +56,6 @@ export type ContractCard = {
 }
 
 export type SelectedAttachment = Attachment & { included: boolean }
-
-export function recommendedTemplates(templates: ContractTemplate[], material?: string): ContractTemplate[] {
-  return templates.map(item => ({ ...item, recommended: Boolean(material) && item.material === material }))
-    .sort((a, b) => Number(b.recommended) - Number(a.recommended))
-}
 
 export function amountInKopecks(amount: string): number | null {
   const match = /^(\d+)(?:[.,](\d+))?$/.exec(amount.replace(/\s/g, ''))

@@ -9,7 +9,7 @@ from django.core.cache import cache
 
 from .catalog import ContractError
 from .engine import payment_from_fields
-from .materials import material_code, reference_label
+from .materials import DELIVERY_PROFILE, PROFILE, material_code, reference_label
 from .customer import context as customer_context, contact_ids
 
 READ_METHODS = frozenset({"crm.item.get", "crm.item.list", "crm.item.fields", "crm.status.list", "crm.contact.get", "crm.requisite.list", "crm.address.list"})
@@ -23,6 +23,7 @@ LABELS = {
     "prepayment_amount": ("Сумма предоплаты",),
     "method": ("Вид оплаты договора",),
     "material": ("Тип материала в договоре",),
+    "delivery_type": ("Тип доставки",),
     "specifications": ("ТЗ спецификация",),
     "executive": ("ТЗ исполнительный чертеж", "ТЗ исполнительный чертёж"),
     "extras": ("Список доп. работ при наличии (скриншот)",),
@@ -204,9 +205,10 @@ class CardReader:
                 # Multiple references cannot be treated as a single material/payment choice.
                 value = value[0] if len(value) == 1 else ""
             label = enum_value(field, value)
-            if name == "material" and not label:
+            if not label and name in ("material", "delivery_type"):
+                profile = DELIVERY_PROFILE if name == "delivery_type" else PROFILE
                 label = reference_label(
-                    self.account.domain, self.entity_type, mapping.get(name), field, value
+                    self.account.domain, self.entity_type, mapping.get(name), field, value, profile
                 )
             if raw(name) and not label and name not in lookup_warnings:
                 lookup_warnings.append(name)
@@ -245,6 +247,7 @@ class CardReader:
             "payment_terms": text("payment_terms"),
             "prepayment_amount": text("prepayment_amount"),
             "method": method_code(text("method")),
+            "delivery_type": text("delivery_type"),
             "material": material,
             "material_code": material_code(material),
             "material_status": material_status,
