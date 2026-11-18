@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ContractPicker from './ContractPicker.vue'
 import type { Attachment, ContractCard, ContractForm, CustomerDetails } from '~/utils/contracts'
-import { balanceLabelKey, cardIdentifier, companyFields, contractErrorKey, contractIssues, paymentAmounts, reconcileAttachments } from '~/utils/contracts'
+import { balanceLabelKey, cardIdentifier, companyFields, contractErrorKey, contractIssues, paymentAmounts, paymentTemplates, reconcileAttachments } from '~/utils/contracts'
 
 const props = withDefaults(defineProps<{ mode?: 'local' | 'portal', embedded?: boolean }>(), { mode: 'local' })
 
@@ -28,6 +28,8 @@ const attachments = ref<(Attachment & { included: boolean })[]>([])
 const confirmed = ref(false)
 const templateConfirmed = ref(false)
 const template = ref('')
+const termsLabel = ref('')
+const methodLabel = ref('')
 const product = ref('')
 const selectedScheme = ref('')
 const form = reactive<ContractForm>({
@@ -50,14 +52,19 @@ let customerSequence = 0
 const identityFields = ['passport', 'issued_by', 'issued_date', 'registration'] as const
 const personFields = ['customer', 'phone', 'email', ...identityFields] as const
 const chosenTemplate = computed(() => card.value?.templates?.find(item => item.id === template.value))
-const orderedTemplates = computed(() => card.value?.templates ?? [])
+const orderedTemplates = computed(() => paymentTemplates(card.value, form.scheme))
+const suggested = computed(() => {
+  const matches = orderedTemplates.value.filter(item => item.recommended)
+  return matches.length === 1 ? matches[0] : undefined
+})
 const materialLabel = computed(() => card.value?.material || t(
   card.value?.material_status === 'multiple' ? 'contracts.materialMultiple'
     : card.value?.material_status === 'unresolved' || card.value?.lookup_warnings?.includes('material') ? 'contracts.unavailable' : 'contracts.empty'
 ))
 const recommendation = computed(() => {
-  const suggested = orderedTemplates.value.find(item => item.id === card.value?.suggested_template)
-  if (suggested) return t('contracts.pickupRecommendation', { template: suggested.label })
+  if (!form.scheme) return t('contracts.choosePaymentFirst')
+  if (!orderedTemplates.value.length) return t('contracts.noScheduleTemplate', { schedule: termsLabel.value || form.scheme })
+  if (suggested.value) return t('contracts.paymentRecommendation', { template: suggested.value.label })
   return t(orderedTemplates.value.some(item => item.recommended)
     ? 'contracts.recommendation' : 'contracts.noRecommendation', { material: materialLabel.value })
 })
@@ -74,8 +81,14 @@ const isPickup = computed(() => chosenTemplate.value?.kind === 'pickup')
 const fields = computed(() => allFields.filter(key => (!isCompany.value || key !== 'customer')
   && (chosenTemplate.value || !(personFields as readonly string[]).includes(key))
   && (!isCompany.value || !(identityFields as readonly string[]).includes(key))))
-const totals = computed(() => paymentAmounts(form.amount, form.scheme))
-const paymentStages = computed(() => totals.value.map((amount, index) => ({ amount, label: index === 2 ? t(balanceLabelKey(chosenTemplate.value, form.variant)) : t(`contracts.stage${index}`) })).filter(item => Number(item.amount) > 0))
+const documentScheme = computed(() => chosenTemplate.value?.document_payment_schedule || form.scheme)
+const totals = computed(() => paymentAmounts(form.amount, documentScheme.value))
+const paymentStages = computed(() => totals.value.map((amount, index) => {
+  const label = documentScheme.value === '50/20/20/10'
+    ? t('contracts.installment', { index: index + 1 })
+    : t(index === 2 ? balanceLabelKey(chosenTemplate.value, form.variant) : `contracts.stage${index}`)
+  return { amount, label }
+}).filter(stage => Number(stage.amount) > 0))
 const issues = computed(() => contractIssues(form, {
   template: template.value, templateConfirmed: templateConfirmed.value,
   product: product.value, schemeId: selectedScheme.value,
@@ -111,10 +124,20 @@ const choices = computed(() => ({
   variants: (chosenTemplate.value?.available_variants ?? ['1', '2']).map(value => ({ label: t(`contracts.variant${value}`), value })),
   products: [{ label: t('contracts.window'), value: 'window' }, { label: t('contracts.other'), value: 'other' }],
   templates: orderedTemplates.value.map(item => ({ label: item.label + (item.recommended ? ` · ${t('contracts.recommended')}` : ''), value: item.id })),
-  payments: chosenTemplate.value?.payment_schedules ?? ['70/30', '80/20', '50/20/30', '100'],
-  methods: (chosenTemplate.value?.payment_methods ?? ['online', 'cash', 'bank']).map(value => ({ label: t(`contracts.${value}`), value })),
+  payments: (card.value?.payment_options?.terms ?? []).map(item => ({ label: item.label, value: item.label })),
+  methods: (card.value?.payment_options?.methods ?? []).map(item => ({ label: item.label, value: item.label })),
   recipients: [{ value: 'self', label: t('contracts.pickupSelf') }, { value: 'delegate', label: t('contracts.pickupDelegate') }]
 }))
+function selectTerms(label: string) {
+  termsLabel.value = label
+  form.scheme = card.value?.payment_options?.terms.find(item => item.label === label)?.code ?? ''
+  templateConfirmed.value = false
+  template.value = suggested.value?.id || ''
+}
+function selectMethod(label: string) {
+  methodLabel.value = label
+  form.method = card.value?.payment_options?.methods.find(item => item.label === label)?.code ?? ''
+}
 watch(form, () => { confirmed.value = false; clearDownload() })
 watch([template, () => form.variant], () => {
   templateConfirmed.value = false
@@ -126,10 +149,6 @@ watch(template, value => {
   if (chosen) {
     form.max_days = chosen.max_days
     if (!chosen.available_variants.includes(form.variant)) form.variant = chosen.available_variants[0]!
-    if (chosen.payment_schedules.length === 1) form.scheme = chosen.payment_schedules[0]!
-    else if (!chosen.payment_schedules.includes(form.scheme)) form.scheme = ''
-    if (chosen.payment_methods.length === 1) form.method = chosen.payment_methods[0]!
-    else if (!chosen.payment_methods.includes(form.method)) form.method = ''
   }
 })
 watch([product, selectedScheme], () => {
@@ -329,7 +348,9 @@ async function loadCard(fromLive = false) {
     for (const field of companyFields) form[field] = ''
     form.pickup_recipient = ''
     form.pickup_delegate = ''
-    template.value = card.value.suggested_template || ''
+    termsLabel.value = card.value.payment_terms || ''
+    methodLabel.value = card.value.payment_method_label || ''
+    template.value = suggested.value?.id || ''
     const all = props.mode === 'portal' ? card.value.attachments : [...card.value.attachments, ...card.value.schemes]
     for (const item of all) {
       try {
@@ -392,6 +413,32 @@ onUnmounted(() => {
           <B24Alert v-if="card?.field_warnings?.length" :title="t('contracts.fieldWarnings')" color="air-secondary" />
           <B24Alert v-if="card?.lookup_warnings?.length" :title="t('contracts.lookupWarnings')" color="air-secondary" />
           <B24Card>
+            <template #header><h2 class="text-lg font-semibold">{{ t('contracts.payment') }}</h2></template>
+            <B24Alert v-if="isCompany" :title="t('contracts.companyPayment')" color="air-secondary" class="mb-4" />
+            <div class="grid gap-4 md:grid-cols-2">
+              <B24FormField :label="t('contracts.termsField')" required>
+                <p v-if="card?.scheme">{{ termsLabel }}</p>
+                <template v-else>
+                  <p v-if="card?.payment_terms">{{ card.payment_terms }}</p>
+                  <B24Select :model-value="termsLabel" :items="choices.payments" :placeholder="t('contracts.choose')" class="w-full" @update:model-value="selectTerms" />
+                </template>
+              </B24FormField>
+              <B24FormField :label="t('contracts.methodField')" required>
+                <p v-if="card?.method">{{ methodLabel || t('contracts.' + card.method) }}</p>
+                <template v-else>
+                  <p v-if="card?.payment_method_label">{{ card.payment_method_label }}</p>
+                  <B24Select :model-value="methodLabel" :items="choices.methods" :placeholder="t('contracts.choose')" class="w-full" @update:model-value="selectMethod" />
+                </template>
+              </B24FormField>
+            </div>
+            <p v-if="card?.prepayment_amount" class="mt-2">{{ t('contracts.advanceOnCard', { amount: card.prepayment_amount }) }}</p>
+            <div class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+              <div v-for="stage in paymentStages" :key="stage.label" class="rounded-lg bg-gray-50 p-3">
+                <p class="text-sm">{{ stage.label }}</p><p class="font-semibold">{{ stage.amount }} ₽</p>
+              </div>
+            </div>
+          </B24Card>
+          <B24Card>
             <template #header><h2 class="text-lg font-semibold">{{ t('contracts.source', { id: card?.source_id }) }}</h2></template>
             <p v-if="readAt" class="mb-2 text-sm">{{ t('contracts.picker.readAt', { time: readAt }) }}</p>
             <p class="mb-4 text-sm">{{ t('contracts.sourceNote') }}</p>
@@ -401,9 +448,10 @@ onUnmounted(() => {
               <B24FormField :label="t('contracts.variant')" :help="chosenTemplate?.available_variants.length === 1 ? t('contracts.oneVariant') : undefined"><B24Select v-model="form.variant" :items="choices.variants" class="w-full" /></B24FormField>
               <B24FormField :label="t('contracts.product')" required><B24Select v-model="product" :items="choices.products" :placeholder="t('contracts.choose')" class="w-full" /></B24FormField>
               <B24FormField :label="t('contracts.template')" :help="recommendation" required>
-                <B24Select v-model="template" :items="choices.templates" :placeholder="t('contracts.choose')" :b24ui="{ root: 'w-full', viewport: 'w-[min(28rem,90vw)]', item: 'h-auto min-h-9 py-2', itemLabel: 'whitespace-normal' }" class="w-full" />
+                <B24Select v-model="template" :disabled="!orderedTemplates.length" :items="choices.templates" :placeholder="t('contracts.choose')" :b24ui="{ root: 'w-full', viewport: 'w-[min(28rem,90vw)]', item: 'h-auto min-h-9 py-2', itemLabel: 'whitespace-normal' }" class="w-full" />
               </B24FormField>
-              <B24Checkbox v-model="templateConfirmed" variant="list" :label="t('contracts.templateApproved')" class="self-center" />
+              <B24Alert v-if="chosenTemplate?.document_payment_schedule && chosenTemplate.document_payment_schedule !== form.scheme" :title="t('contracts.templateTermsNotice', { schedule: documentScheme })" :description="t('contracts.templateTermsHelp', { filter: form.scheme })" color="air-secondary" class="md:col-span-2" />
+              <B24Checkbox v-model="templateConfirmed" :disabled="!template" variant="list" :label="t('contracts.templateApproved')" class="self-center" />
             </div>
           </B24Card>
           <B24Card>
@@ -445,20 +493,7 @@ onUnmounted(() => {
             <B24FormField :label="t('contracts.pickupRecipient')" required><B24Select v-model="form.pickup_recipient" :items="choices.recipients" :placeholder="t('contracts.choose')" class="w-full" /></B24FormField>
             <B24FormField v-if="form.pickup_recipient === 'delegate'" :label="t('contracts.pickupDelegateName')" :help="t('contracts.pickupAuthorityHelp')" required class="mt-4"><B24Input v-model="form.pickup_delegate" class="w-full" /></B24FormField>
           </B24Card>
-          <B24Card>
-            <template #header><h2 class="text-lg font-semibold">{{ t('contracts.payment') }}</h2></template>
-            <B24Alert v-if="isCompany" :title="t('contracts.companyPayment')" color="air-secondary" class="mb-4" />
-            <p class="mb-4 text-sm">{{ t('contracts.paymentSource', { value: card?.payment_terms || t(card?.lookup_warnings?.includes('payment_terms') ? 'contracts.unavailable' : 'contracts.empty'), amount: card?.prepayment_amount || t('contracts.empty') }) }}</p>
-            <div class="grid gap-4 md:grid-cols-2">
-              <B24FormField :label="t('contracts.paymentSchedule')"><B24Select v-model="form.scheme" :items="choices.payments" class="w-full" /></B24FormField>
-              <B24FormField :label="t('contracts.method')"><B24Select v-model="form.method" :items="choices.methods" class="w-full" /></B24FormField>
-            </div>
-            <div class="mt-4 grid grid-cols-3 gap-3">
-              <div v-for="stage in paymentStages" :key="stage.label" class="rounded-lg bg-gray-50 p-3">
-                <p class="text-sm">{{ stage.label }}</p><p class="font-semibold">{{ stage.amount }} ₽</p>
-              </div>
-            </div>
-          </B24Card>
+
           <B24Card v-if="product === 'window'">
             <template #header><h2 class="text-lg font-semibold">{{ t('contracts.baseScheme') }}</h2></template>
             <B24FormField :label="t('contracts.baseScheme')" :help="t('contracts.schemeHelp')" required>

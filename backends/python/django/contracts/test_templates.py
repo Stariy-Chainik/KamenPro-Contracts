@@ -102,6 +102,7 @@ def family_form(identifier):
     values = {
         **form(),
         "template": identifier,
+        "scheme": entry["payment_schedules"][0],
         "pickup_recipient": "delegate",
         "pickup_delegate": "Тестовый Получатель",
     }
@@ -145,6 +146,21 @@ class TemplateFamiliesTests(SimpleTestCase):
             result = template_choices(entries, material, "Самовывоз")
             self.assertEqual(result["suggested_template"], "")
             self.assertFalse(any(t["recommended"] for t in result["templates"]))
+
+    def test_payment_terms_filter_templates_before_material_and_pickup(self):
+        entries = [{"id": d["id"], "variants": d["sources"]} for d in DEFINITIONS]
+        for scheme, expected in [("100", "company-quartz"), ("50/20/20/10", "preliminary-quartz"),
+                                 ("70/30", "pickup-quartz")]:
+            choices = template_choices(entries, "quartz", "Самовывоз", scheme)
+            self.assertEqual(choices["suggested_template"], expected)
+            self.assertEqual([item["id"] for item in choices["templates"] if item["recommended"]], [expected])
+            self.assertTrue(all(scheme in item["payment_schedules"] for item in choices["templates"]))
+            if scheme != "50/20/20/10":
+                self.assertFalse(any(t["kind"] == "preliminary" for t in choices["templates"]))
+        for tpl, scheme in [("preliminary-acrylic", "70/30"), ("pickup-quartz", "100"),
+                            ("company-quartz", "50/20/20/10")]:
+            with self.assertRaises(ValueError):
+                validate({**family_form(tpl), "scheme": scheme}, passport_pending=True)
 
     def test_only_reviewed_families_and_source_variants_are_registered(self):
         self.assertEqual(len(DEFINITIONS), 8)
@@ -205,6 +221,10 @@ class TemplateFamiliesTests(SimpleTestCase):
                     document = Document(result)
                     text = "\n".join(p.text for p in document.paragraphs)
                     self.assertNotIn("{{", text)
+                    if entry["kind"] == "preliminary":
+                        self.assertIn("Оставшиеся 30%", text)
+                        self.assertIn("оплачивает 50%", text)
+                        self.assertIn("оплачивает 20%", text)
                     all_text = (
                         text
                         + "\n"
@@ -263,7 +283,7 @@ class TemplateFamiliesTests(SimpleTestCase):
                     "в момент приёмки",
                 ),
             ]:
-                for schedule in ("70/30", "80/20", "100"):
+                for schedule in ("70/30", "80/20"):
                     for method in ("cash", "bank"):
                         with self.subTest(variant=variant, schedule=schedule, method=method):
                             data = {
@@ -292,12 +312,8 @@ class TemplateFamiliesTests(SimpleTestCase):
                             self.assertNotIn("forged", text)
                             self.assertIn("применяется график и суммы, указанные в п. 3.3", text)
                             self.assertNotIn("Аванс 100%:", text)
-                            if schedule == "100":
-                                self.assertIn("Доплата не предусмотрена", payment)
-                                self.assertNotIn(expected, payment)
-                            else:
-                                self.assertIn(expected, payment)
-                                self.assertIn("30%" if schedule == "70/30" else "20%", payment)
+                            self.assertIn(expected, payment)
+                            self.assertIn("30%" if schedule == "70/30" else "20%", payment)
 
     def test_pickup_without_delegate_omits_power_of_attorney_but_keeps_consent(self):
         with TemporaryDirectory() as tmp:

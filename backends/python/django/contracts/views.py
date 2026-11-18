@@ -16,6 +16,7 @@ from bitrix_auth.decorators.auth_required import auth_required
 from settings import logger
 from .catalog import Catalog, ContractError
 from .engine import build_archive, validate
+from .payment_rules import check_card_payment
 from .files import MAX_PAGES, MAX_TOTAL_BYTES, download, materialize, preview
 from .workspace import assembly_workspace
 from .reader import SalesStageReader
@@ -87,7 +88,7 @@ def cards(request):
 @contracts_access
 def card(request, item_id):
     data, _ = SalesStageReader(request.bitrix24_account).load(item_id)
-    data.update(Catalog().public(data["material_code"], data["delivery_type"]))
+    data.update(Catalog().public(data["material_code"], data["delivery_type"], data["scheme"]))
     data["read_at"] = timezone.now().isoformat()
     data["max_days"] = ""  # Set from the manager's chosen template, never card title.
     data["passport_pending"] = False
@@ -145,6 +146,7 @@ def generate(request, item_id):
             409,
             code="card_changed",
         )
+    check_card_payment(data, supplied)
     passport_pending = definition(supplied.get("template"))["customer_type"] == "company"
     if not passport_pending:
         customer.check_selection(reader, item_id, supplied)

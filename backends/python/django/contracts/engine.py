@@ -20,11 +20,12 @@ from docx.shared import Inches, Pt
 from PIL import Image
 
 from .definitions import COMPANY_FIELDS, definition
+from .payment_rules import payment_from_fields  # re-export for the local contract worker
 from .package_fidelity import preserve_package_parts
 from .signature_layout import repair_signature_layout
 from .text_slots import replace_matches
 
-SCHEMES = {"70/30": (70, 0, 30), "80/20": (80, 0, 20), "50/20/30": (50, 20, 30), "100": (100, 0, 0)}
+SCHEMES = {"70/30": (70, 0, 30), "80/20": (80, 0, 20), "50/20/20/10": (50, 20, 20, 10), "50/20/30": (50, 20, 30), "100": (100, 0, 0)}
 METHODS = {
     "online": "Онлайн по персональной ссылке или QR-коду",
     "cash": "Наличными",
@@ -33,15 +34,6 @@ METHODS = {
 BASE_REQUIRED = ("number", "date", "customer", "phone", "address")
 PASSPORT_FIELDS = ("passport", "issued_by", "issued_date", "registration")
 REQUIRED = BASE_REQUIRED + PASSPORT_FIELDS
-
-
-def payment_from_fields(fields):
-    """Only dedicated structured fields; never titles, comments or image text."""
-    value = fields.get("payment_terms", "").strip()
-    for scheme in sorted(SCHEMES, key=len, reverse=True):
-        if re.match(re.escape(scheme) + r"(?:\s|%|$)", value):
-            return scheme
-    return ""
 
 
 def money(value):
@@ -61,10 +53,13 @@ def payments(amount, scheme):
     if scheme not in SCHEMES:
         raise ValueError("Выберите условия оплаты")
     total = money(amount)
-    a, b, _ = SCHEMES[scheme]
-    first = (total * a / 100).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
-    second = (total * b / 100).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
-    return first, second, total - first - second
+    remaining = total
+    amounts = []
+    for percent in SCHEMES[scheme][:-1]:
+        amount = min((total * percent / 100).quantize(Decimal(".01"), rounding=ROUND_HALF_UP), remaining)
+        amounts.append(amount)
+        remaining -= amount
+    return (*amounts, remaining)
 
 
 def number_words(number):
@@ -265,8 +260,11 @@ def build_docx(template, data, assets, target, *, passport_pending=False):
                 removing = False
             if removing:
                 doc.element.body.remove(node)
-    first, second, last = payments(data["amount"], data["scheme"])
-    percents = SCHEMES[data["scheme"]]
+    # The CRM schedule selects the family. The reviewed preliminary sources
+    # specify three contractual payments in clauses 3.3.1–3.3.3.
+    document_scheme = entry.get("document_payment_schedule", data["scheme"])
+    first, second, last = payments(data["amount"], document_scheme)
+    percents = SCHEMES[document_scheme]
     values = {k: str(v) for k, v in data.items() if isinstance(v, (str, int))}
     if entry["customer_type"] == "company":
         values["customer"] = data["company_director"]
@@ -301,7 +299,7 @@ def build_docx(template, data, assets, target, *, passport_pending=False):
     )
     last_number = "3.3.3." if entry["kind"] == "preliminary" else "3.3.2."
     values["payment_last"] = (
-        f"{last_number} Оставшиеся {percents[2]}% от стоимости Договора, {amount_text(last)}, Заказчик оплачивает {moment}."
+        f"{last_number} Оставшиеся {percents[-1]}% от стоимости Договора, {amount_text(last)}, Заказчик оплачивает {moment}."
         if last
         else f"{last_number} Доплата не предусмотрена: стоимость Договора оплачена полностью по п. 3.3.1."
     )

@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+from .payment_rules import payment_options
+
 DEFINITIONS = json.loads(Path(__file__).with_name("template_definitions.json").read_text())
 COMPANY_FIELDS = (
     "company_name",
@@ -41,6 +43,7 @@ def public_definition(entry, available_variants, material="", *, pickup=False):
             "payment_methods",
         )
     } | {
+        "document_payment_schedule": entry.get("document_payment_schedule", ""),
         "recommended": entry["material"] == material and (not pickup or entry["kind"] == "pickup"),
         "available_variants": sorted(set(available_variants) & set(entry["sources"])),
         "pickup_power_of_attorney": entry.get("pickup_power_of_attorney", False),
@@ -52,16 +55,19 @@ def public_definition(entry, available_variants, material="", *, pickup=False):
     }
 
 
-def template_choices(entries, material, delivery_type=""):
+def template_choices(entries, material, delivery_type="", scheme=""):
     pickup = str(delivery_type).strip().casefold() == "самовывоз"
+    specific_schedule = scheme in ("100", "50/20/20/10")
     templates = [
-        public_definition(definition(entry["id"]), entry["variants"], material, pickup=pickup)
+        public_definition(definition(entry["id"]), entry["variants"], material, pickup=pickup and not specific_schedule)
         for entry in entries
     ]
-    templates = [template for template in templates if template["available_variants"]]
+    templates = [template for template in templates if template["available_variants"]
+                 and (not scheme or scheme in template["payment_schedules"])]
     templates.sort(key=lambda template: not template["recommended"])
     recommended = [template["id"] for template in templates if template["recommended"]]
     return {
         "templates": templates,
-        "suggested_template": recommended[0] if pickup and len(recommended) == 1 else "",
+        "payment_options": payment_options(),
+        "suggested_template": recommended[0] if (pickup or specific_schedule) and len(recommended) == 1 else "",
     }

@@ -17,11 +17,15 @@ export type ContractTemplate = {
   id: string, label: string, material: string, recommended: boolean, min_days: number, max_days: number,
   kind: 'preliminary' | 'turnkey' | 'pickup', customer_type: 'individual' | 'company',
   available_variants: string[], payment_schedules: string[], payment_methods: string[],
+  document_payment_schedule?: string
   pickup_power_of_attorney?: boolean, balance_moments?: Record<string, 'acceptance' | 'before_shipment'>
 }
 export const companyFields = ['company_name', 'company_ogrn', 'company_inn', 'company_kpp', 'company_address', 'company_director', 'company_director_genitive', 'company_bank', 'company_account', 'company_bik', 'company_corr_account'] as const
 export type CompanyField = typeof companyFields[number]
+export type PaymentOption = { label: string, code: string }
 export type ContractCard = {
+  payment_options?: { terms: PaymentOption[], methods: PaymentOption[] }
+  payment_method_label?: string
   contacts?: ContractContact[]
   contacts_incomplete?: boolean
   default_contact_id?: number | null
@@ -69,14 +73,27 @@ export function amountInKopecks(amount: string): number | null {
 
 export function paymentAmounts(amount: string, scheme: string): string[] {
   const schedules: Record<string, number[]> = {
-    '70/30': [70, 0, 30], '80/20': [80, 0, 20], '50/20/30': [50, 20, 30], '100': [100, 0, 0]
+    '70/30': [70, 0, 30], '80/20': [80, 0, 20], '50/20/20/10': [50, 20, 20, 10], '50/20/30': [50, 20, 30], '100': [100, 0, 0]
   }
   const percentages = schedules[scheme]
   const total = amountInKopecks(amount)
   if (!percentages || total === null) return []
-  const first = Math.floor((total * percentages[0]! + 50) / 100)
-  const second = Math.floor((total * percentages[1]! + 50) / 100)
-  return [first, second, total - first - second].map(cents => (cents / 100).toFixed(2))
+  let remaining = total
+  const amounts = percentages.slice(0, -1).map(percent => {
+    const cents = Math.min(Math.floor((total * percent + 50) / 100), remaining)
+    remaining -= cents
+    return cents
+  })
+  return [...amounts, remaining].map(cents => (cents / 100).toFixed(2))
+}
+
+export function paymentTemplates(card: ContractCard | undefined, scheme: string): ContractTemplate[] {
+  if (!scheme || !card) return []
+  const special = scheme === '100' || scheme === '50/20/20/10'
+  const pickup = card.delivery_type?.trim().toLowerCase() === 'самовывоз'
+  return (card.templates ?? []).filter(item => item.payment_schedules.includes(scheme))
+    .map(item => ({ ...item, recommended: item.material === card.material_code && (special || !pickup || item.kind === 'pickup') }))
+    .sort((a, b) => Number(b.recommended) - Number(a.recommended))
 }
 
 export function balanceLabelKey(template: ContractTemplate | undefined, variant: string): string {
@@ -136,7 +153,7 @@ export function contractIssues(form: ContractForm, selection: {
     && new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value
   if (!validDate(form.date)) issues.push('date')
   if (amountInKopecks(form.amount) === null) issues.push('amount')
-  if (!(meta?.payment_schedules ?? ['70/30', '80/20', '50/20/30', '100']).includes(form.scheme)) issues.push('payment')
+  if (!(meta?.payment_schedules ?? ['70/30', '80/20', '50/20/20/10', '100']).includes(form.scheme)) issues.push('payment')
   if (!(meta?.payment_methods ?? ['online', 'cash', 'bank']).includes(form.method)) issues.push('method')
   if (meta && !meta.available_variants.includes(form.variant)) issues.push('variant')
   if (!Number.isInteger(form.min_days) || !Number.isInteger(form.max_days)

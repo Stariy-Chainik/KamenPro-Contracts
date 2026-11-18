@@ -8,8 +8,8 @@ from django.conf import settings
 from django.core.cache import cache
 
 from .catalog import ContractError
-from .engine import payment_from_fields
-from .materials import DELIVERY_PROFILE, PROFILE, material_code, reference_label
+from .payment_rules import method_code, payment_from_fields
+from .materials import REFERENCE_PROFILES, material_code, reference_label
 from .customer import context as customer_context, contact_ids
 
 READ_METHODS = frozenset({"crm.item.get", "crm.item.list", "crm.item.fields", "crm.status.list", "crm.contact.get", "crm.requisite.list", "crm.address.list"})
@@ -33,17 +33,6 @@ LABELS = {
 
 def normalize(value):
     return re.sub(r"\s+", " ", str(value).casefold().replace("ё", "е")).strip()
-
-
-def method_code(label):
-    text = normalize(label)
-    if "эквайринг" in text or "онлайн" in text:
-        return "online"
-    if "налич" in text and "безнал" not in text:
-        return "cash"
-    if "безнал" in text or "счет" in text:
-        return "bank"
-    return ""
 
 
 def enum_value(field, value):
@@ -205,10 +194,9 @@ class CardReader:
                 # Multiple references cannot be treated as a single material/payment choice.
                 value = value[0] if len(value) == 1 else ""
             label = enum_value(field, value)
-            if not label and name in ("material", "delivery_type"):
-                profile = DELIVERY_PROFILE if name == "delivery_type" else PROFILE
+            if not label and name in REFERENCE_PROFILES:
                 label = reference_label(
-                    self.account.domain, self.entity_type, mapping.get(name), field, value, profile
+                    self.account.domain, self.entity_type, mapping.get(name), field, value, REFERENCE_PROFILES[name]
                 )
             if raw(name) and not label and name not in lookup_warnings:
                 lookup_warnings.append(name)
@@ -232,6 +220,7 @@ class CardReader:
             else "unresolved" if raw("material") or "material" in self.warnings
             else "empty"
         )
+        method_label = text("method")
         card = {
             "source_id": identifier,
             "number": text("number"),
@@ -246,7 +235,8 @@ class CardReader:
             "max_days": "",
             "payment_terms": text("payment_terms"),
             "prepayment_amount": text("prepayment_amount"),
-            "method": method_code(text("method")),
+            "payment_method_label": method_label,
+            "method": method_code(method_label),
             "delivery_type": text("delivery_type"),
             "material": material,
             "material_code": material_code(material),

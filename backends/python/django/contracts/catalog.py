@@ -31,9 +31,9 @@ class Catalog:
         self.templates = self.data.get("templates", [])
         self.schemes = self.data.get("schemes", [])
 
-    def public(self, material="", delivery_type=""):
+    def public(self, material="", delivery_type="", scheme=""):
         return {
-            **template_choices(self.templates, material, delivery_type),
+            **template_choices(self.templates, material, delivery_type, scheme),
             "schemes": [
                 {"id": s["id"], "name": s["label"], "material": s["material"], "role": "scheme"}
                 for s in self.schemes

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { desktopContractUrl, readContractHandoff } from '../app/utils/contractHandoff'
-import type { Attachment, ContractForm, ContractTemplate, SelectedAttachment } from '../app/utils/contracts'
-import { balanceLabelKey, cardIdentifier, companyFields, contractErrorKey, contractIssues, paymentAmounts, reconcileAttachments } from '../app/utils/contracts'
+import type { Attachment, ContractCard, ContractForm, ContractTemplate, SelectedAttachment } from '../app/utils/contracts'
+import { balanceLabelKey, cardIdentifier, companyFields, contractErrorKey, contractIssues, paymentAmounts, paymentTemplates, reconcileAttachments } from '../app/utils/contracts'
 
 describe('sales record identifier', () => {
   it('accepts an internal ID and rejects contract numbers and unsafe values', () => {
@@ -14,7 +14,7 @@ describe('sales record identifier', () => {
 
 describe('contract payment preview', () => {
   it('shows all payment stages and keeps kopecks', () => {
-    expect(paymentAmounts('71500', '50/20/30')).toEqual(['35750.00', '14300.00', '21450.00'])
+    expect(paymentAmounts('71500', '50/20/20/10')).toEqual(['35750.00', '14300.00', '14300.00', '7150.00'])
     expect(paymentAmounts('71500.01', '70/30')).toEqual(['50050.01', '0.00', '21450.00'])
     expect(paymentAmounts('10', '100')).toEqual(['10.00', '0.00', '0.00'])
   })
@@ -28,6 +28,21 @@ describe('contract payment preview', () => {
     expect(paymentAmounts('0.001', '100')).toEqual([])
     expect(paymentAmounts('1000000000', '100')).toEqual([])
     expect(paymentAmounts('999999999.994', '100')).toEqual([])
+  })
+})
+
+describe('contract filter from the payment block', () => {
+  const templates = [
+    { id: 'pickup-quartz', material: 'quartz', kind: 'pickup', payment_schedules: ['70/30'] },
+    { id: 'company-quartz', material: 'quartz', kind: 'turnkey', payment_schedules: ['100'] },
+    { id: 'preliminary-quartz', material: 'quartz', kind: 'preliminary', payment_schedules: ['50/20/20/10'] }
+  ]
+  const card = { material_code: 'quartz', delivery_type: 'Самовывоз', templates } as ContractCard
+  it('recomputes the template after manual selection of missing terms', () => {
+    expect(paymentTemplates(card, '')).toEqual([])
+    for (const item of templates) {
+      expect(paymentTemplates(card, item.payment_schedules[0]!)).toMatchObject([{ id: item.id, recommended: true }])
+    }
   })
 })
 

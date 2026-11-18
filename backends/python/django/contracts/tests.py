@@ -17,7 +17,8 @@ from .engine import build_docx
 from .files import approved_url, materialize
 from .reader import CardReader, LABELS
 from .definitions import definition, public_definition
-from .materials import DELIVERY_PROFILE, PROFILE, reference_label
+from .materials import DELIVERY_PROFILE, PROFILE, REFERENCE_PROFILES, reference_label
+from .payment_rules import payment_from_fields, method_code, check_card_payment
 
 FIELDS = {
     f"UF_{name}": {
@@ -89,7 +90,7 @@ def form():
         "variant": "1",
         "min_days": 12,
         "max_days": 19,
-        "template": "preliminary-acrylic",
+        "template": "turnkey-acrylic",
         "template_confirmed": True,
         "attachments_confirmed": True,
         "product": "other",
@@ -316,6 +317,30 @@ class ReaderTests(SimpleTestCase):
             fields[key]["settings"]["IBLOCK_ID"] = 9999
             self.assertEqual(reader.load(14551)[0]["delivery_type"], "")
 
+    def test_verified_payment_fields_read_both_exact_labels_independently(self):
+        self.account.domain = PROFILE["domain"]
+        reader = CardReader(self.account)
+        keys = {k: REFERENCE_PROFILES[k]["field"] for k in ("payment_terms", "method")}
+        fields = {**FIELDS, **{code: {"type": "iblock_element", "title": LABELS[key][0],
+                                      "settings": {"IBLOCK_ID": REFERENCE_PROFILES[key]["iblock_id"]}}
+                               for key, code in keys.items()}}
+        with override_settings(CONTRACTS_FIELD_MAP=keys), patch.object(reader, "schema", return_value=fields):
+            self.item.update({keys["payment_terms"]: 11339, keys["method"]: 12841})
+            card, _ = reader.load(14551)
+            self.assertEqual((card["payment_terms"], card["scheme"]), ("70/30 (30 – при доставке на объект)", "70/30"))
+            self.assertEqual((card["payment_method_label"], card["method"]), ("Наличный расчет (в офисе)", "cash"))
+            self.assertRaises(ValueError, check_card_payment, card, {"scheme": "100", "method": "cash"})
+            self.item[keys["method"]] = 0
+            self.assertEqual(reader.load(14551)[0]["method"], "")
+            self.item.update({keys["method"]: 12841, keys["payment_terms"]: []})
+            card, _ = reader.load(14551)
+            self.assertEqual((card["scheme"], card["method"]), ("", "cash"))
+            check_card_payment(card, {"scheme": "100", "method": "cash"})
+        for label in ("100-0", "100/0/0", "100 / 0"):
+            self.assertEqual(payment_from_fields({"payment_terms": label}), "100")
+        self.assertEqual(method_code("По ссылке СБП"), "online")
+        self.assertEqual(payment_from_fields({"payment_terms": "50/20/30"}), "")
+
     def test_material_metadata_takes_priority_over_verified_dictionary(self):
         self.account.domain = PROFILE["domain"]
         card = self.material_card(["5637"], field_override={"items": [{"ID": "5637", "VALUE": "Кварцевый агломерат"}]})
@@ -381,8 +406,8 @@ class ViewsTests(SimpleTestCase):
                 {
                     "templates": [
                         {
-                            "id": "preliminary-acrylic",
-                            "label": "Предварительный договор · акрил",
+                            "id": "turnkey-acrylic",
+                            "label": "Под ключ · акрил",
                             "material": "acrylic",
                             "variants": {"1": "template.docx", "2": "template.docx"},
                         }

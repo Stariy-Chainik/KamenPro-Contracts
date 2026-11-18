@@ -3,12 +3,20 @@
 import json
 from pathlib import Path
 
-PROFILE = json.loads(
-    (Path(__file__).parent / "profiles" / "kamenpro-materials.json").read_text(encoding="utf-8")
-)
-DELIVERY_PROFILE = json.loads(
-    (Path(__file__).parent / "profiles" / "kamenpro-delivery.json").read_text(encoding="utf-8")
-)
+
+def load_profile(name):
+    path = Path(__file__).parent / "profiles" / f"kamenpro-{name}.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+PROFILE = load_profile("materials")
+DELIVERY_PROFILE = load_profile("delivery")
+REFERENCE_PROFILES = {
+    "material": PROFILE,
+    "delivery_type": DELIVERY_PROFILE,
+    "payment_terms": load_profile("terms"),
+    "method": load_profile("methods"),
+}
 
 
 def material_code(label):
