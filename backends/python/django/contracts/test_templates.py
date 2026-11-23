@@ -149,17 +149,17 @@ class TemplateFamiliesTests(SimpleTestCase):
 
     def test_payment_terms_filter_templates_before_material_and_pickup(self):
         entries = [{"id": d["id"], "variants": d["sources"]} for d in DEFINITIONS]
-        for scheme, expected in [("100", "company-quartz"), ("50/20/20/10", "preliminary-quartz"),
+        for scheme, expected in [("100", "company-quartz"), ("50/20/30", "preliminary-quartz"),
                                  ("70/30", "pickup-quartz")]:
             choices = template_choices(entries, "quartz", "Самовывоз", scheme)
             self.assertEqual(choices["suggested_template"], expected)
             self.assertEqual([item["id"] for item in choices["templates"] if item["recommended"]], [expected])
             self.assertTrue(all(scheme in item["payment_schedules"] and item["material"] == "quartz"
                                 for item in choices["templates"]))
-            if scheme != "50/20/20/10":
+            if scheme != "50/20/30":
                 self.assertFalse(any(t["kind"] == "preliminary" for t in choices["templates"]))
         for tpl, scheme in [("preliminary-acrylic", "70/30"), ("pickup-quartz", "100"),
-                            ("company-quartz", "50/20/20/10")]:
+                            ("company-quartz", "50/20/30")]:
             with self.assertRaises(ValueError):
                 validate({**family_form(tpl), "scheme": scheme}, passport_pending=True)
 

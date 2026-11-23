@@ -8,7 +8,7 @@
     "min_days": 12,
     "max_days": 19,
     "payment_schedules": [
-      "50/20/20/10"
+      "50/20/30"
     ],
     "payment_methods": [
       "online",
@@ -96,7 +96,7 @@
     "min_days": 12,
     "max_days": 19,
     "payment_schedules": [
-      "50/20/20/10"
+      "50/20/30"
     ],
     "payment_methods": [
       "online",

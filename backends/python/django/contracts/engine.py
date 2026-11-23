@@ -14,24 +14,26 @@ import tempfile
 import zipfile
 
 from docx import Document
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
+from docx.text.paragraph import Paragraph
 from docx.oxml.ns import qn
 from docx.shared import Inches, Pt
 from PIL import Image
 
+from .card_fields import postal_address
 from .definitions import COMPANY_FIELDS, definition
 from .payment_rules import payment_from_fields  # re-export for the local contract worker
 from .package_fidelity import preserve_package_parts
 from .signature_layout import repair_signature_layout
 from .text_slots import replace_matches
 
-SCHEMES = {"70/30": (70, 0, 30), "80/20": (80, 0, 20), "50/20/20/10": (50, 20, 20, 10), "50/20/30": (50, 20, 30), "100": (100, 0, 0)}
+SCHEMES = {"70/30": (70, 0, 30), "80/20": (80, 0, 20), "50/20/30": (50, 20, 30), "100": (100, 0, 0)}
 METHODS = {
     "online": "Онлайн по персональной ссылке или QR-коду",
     "cash": "Наличными",
     "bank": "По счёту на расчётный счёт",
 }
-BASE_REQUIRED = ("number", "date", "customer", "phone", "address")
+BASE_REQUIRED = ("number", "date", "customer", "phone")
 PASSPORT_FIELDS = ("passport", "issued_by", "issued_date", "registration")
 REQUIRED = BASE_REQUIRED + PASSPORT_FIELDS
 
@@ -239,13 +241,43 @@ def prepare_template(source, target, template_id="preliminary-acrylic"):
     return prepare_document(source, target, template_id)
 
 
+def format_contract_header(doc):
+    section = doc.sections[0]
+    width = section.page_width - section.left_margin - section.right_margin
+    for paragraph in doc.paragraphs:
+        if re.fullmatch(r"\s*г\.\s*Москва\s*\{\{date_display\}\}\s*", paragraph.text, re.I):
+            # Keep city/date character styling; a right tab tracks the page margin.
+            city_style = next((r._r.rPr for r in paragraph.runs if r.text.strip()), None)
+            date_style = next((r._r.rPr for r in reversed(paragraph.runs) if r.text.strip()), None)
+            paragraph.clear()
+            layout = paragraph.paragraph_format
+            layout.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            layout.left_indent = layout.right_indent = layout.first_line_indent = Pt(0)
+            layout.tab_stops.clear_all()
+            layout.tab_stops.add_tab_stop(width, WD_TAB_ALIGNMENT.RIGHT)
+            for text, style in (("г. Москва", city_style), ("\t{{date_display}}", date_style)):
+                run = paragraph.add_run(text)
+                if style is not None:
+                    run._r.insert(0, deepcopy(style))
+            break
+
+
 def build_docx(template, data, assets, target, *, passport_pending=False):
+    data = {**data, **{key: postal_address(data.get(key)) for key in ("company_address", "registration")}}
     validate(data, passport_pending=passport_pending)
     if passport_pending:
         data = {**data, **{name: "____________________" for name in PASSPORT_FIELDS}}
     entry = definition(data["template"])
     doc = Document(template)
     repair_signature_layout(doc, data["template"], data["variant"])
+    format_contract_header(doc)
+    for paragraph in doc.paragraphs:
+        if paragraph.text.strip().casefold() == "адрес объекта: {{address}}":
+            following = paragraph._p.getnext()
+            if following is not None and following.tag == qn("w:p") and paragraph.paragraph_format.page_break_before:
+                Paragraph(following, doc).paragraph_format.page_break_before = True
+            paragraph._p.getparent().remove(paragraph._p)
+            break
     if entry.get("pickup_power_of_attorney") and data["pickup_recipient"] == "self":
         removing = False
         for node in list(doc.element.body):
@@ -337,8 +369,6 @@ def build_docx(template, data, assets, target, *, passport_pending=False):
             sibling.getparent().remove(sibling)
         sibling = following
     if sibling is not None and sibling.tag.endswith("}p"):
-        from docx.text.paragraph import Paragraph
-
         Paragraph(sibling, doc).paragraph_format.page_break_before = True
     anchor._p.getparent().remove(anchor._p)
     doc.save(target)

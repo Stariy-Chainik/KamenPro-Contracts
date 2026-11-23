@@ -7,19 +7,19 @@ import re
 from django.conf import settings
 from django.core.cache import cache
 
-from .card_fields import iso_date, object_address
+from .card_fields import iso_date
 from .catalog import ContractError
-from .payment_rules import method_code, payment_from_fields
+from .payment_rules import display_terms, method_code, payment_from_fields
 from .materials import REFERENCE_PROFILES, material_code, reference_label
 from .customer import context as customer_context, contact_ids
+from .readiness import customer_statuses
 
-READ_METHODS = frozenset({"crm.item.get", "crm.item.list", "crm.item.fields", "crm.status.list", "crm.contact.get", "crm.requisite.list", "crm.address.list"})
+READ_METHODS = frozenset({"crm.item.get", "crm.item.list", "crm.item.fields", "crm.status.list", "crm.contact.get", "crm.contact.list", "crm.requisite.list", "crm.address.list"})
 LABELS = {
     "number": ("Номер договора",),
     "date": ("Дата договора",),
     "amount": ("Стоимость договора",),
     "customer": ("Клиент по договору",),
-    "address": ("Адрес замера",),
     "min_days": ("Количество дней на изготовление по договору (минимальное)",),
     "payment_terms": ("Условия оплаты по договору",),
     "prepayment_amount": ("Сумма предоплаты",),
@@ -128,7 +128,7 @@ class CardReader:
         return matches[0]
 
     def list_cards(self, category_id, before_id=None):
-        """One bounded page from the configured pipeline, without loading contacts/files."""
+        """One bounded page from the configured pipeline, with customer readiness and no attachment reads."""
         if type(category_id) is not int or category_id < 0:
             raise ContractError("Не настроена воронка отдела продаж")
         if before_id is not None and (type(before_id) is not int or before_id < 1):
@@ -146,7 +146,7 @@ class CardReader:
             if len(candidates) == 1:
                 list_mapping[semantic] = candidates[0]
         select = ["id", "title", "stageId", "categoryId"] + [
-            list_mapping[key] for key in ("number", "amount", "material") if key in list_mapping
+            list_mapping[key] for key in ("number", "amount", "material", "customer", "payment_terms") if key in list_mapping
         ]
         filters = {"=categoryId": category_id, "=stageId": stage_id}
         if before_id is not None:
@@ -156,6 +156,7 @@ class CardReader:
             "select": select, "filter": filters, "order": {"id": "DESC"},
         })["items"]
         result = []
+        customers = []
         for row in rows:
             identifier = int(row["id"])
             if (row.get("stageId") != stage_id or int(row.get("categoryId", -1)) != category_id
@@ -168,14 +169,18 @@ class CardReader:
                 if isinstance(value, list):
                     value = value[0] if len(value) == 1 else ""
                 return enum_value(field, value) or (
-                    reference_label(self.account.domain, self.entity_type, code, field, value)
-                    if name == "material" else ""
+                    reference_label(self.account.domain, self.entity_type, code, field, value, REFERENCE_PROFILES[name])
+                    if name in REFERENCE_PROFILES else ""
                 )
+            customers.append((list_mapping.get("customer"), row.get(list_mapping.get("customer")),
+                              payment_from_fields({"payment_terms": label("payment_terms")})))
             result.append({
                 "id": identifier, "title": str(row.get("title", ""))[:200],
                 "number": label("number"), "amount": label("amount").split("|")[0],
                 "material": label("material"),
             })
+        for item, status in zip(result, customer_statuses(self, customers), strict=True):
+            item["customer_status"] = status
         return {"items": result, "next_before": min(row["id"] for row in result) if len(rows) >= 50 else None,
                 "stage": settings.CONTRACTS_STAGE_NAME}
 
@@ -231,11 +236,10 @@ class CardReader:
             "contacts": contacts,
             "default_contact_id": default_contact,
             "contacts_incomplete": contacts_incomplete,
-            "address": object_address(text("address")),
             "amount": text("amount"),
             "min_days": text("min_days") or "",
             "max_days": "",
-            "payment_terms": text("payment_terms"),
+            "payment_terms": display_terms(text("payment_terms")),
             "prepayment_amount": text("prepayment_amount"),
             "payment_method_label": method_label,
             "method": method_code(method_label),

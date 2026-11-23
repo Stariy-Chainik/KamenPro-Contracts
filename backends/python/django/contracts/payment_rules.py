@@ -12,7 +12,15 @@ def payment_from_fields(fields):
     if parts in (["100"], ["100", "0"], ["100", "0", "0"]):
         return "100"
     schedule = "/".join(parts)
-    return schedule if schedule in ("70/30", "80/20", "50/20/20/10", "50/0/50", "50/50/0") else ""
+    if schedule in ("50/20/20/10", "50/20/20", "50/20/30"):
+        return "50/20/30"
+    return schedule if schedule in ("70/30", "80/20", "50/0/50", "50/50/0") else ""
+
+
+def display_terms(label):
+    if payment_from_fields({"payment_terms": label}) == "50/20/30":
+        return "50/20/30 (предварительный договор)"
+    return label
 
 
 def method_code(label):
@@ -28,7 +36,7 @@ def method_code(label):
 
 def payment_options():
     return {
-        "terms": [{"label": label, "code": payment_from_fields({"payment_terms": label})}
+        "terms": [{"label": display_terms(label), "code": payment_from_fields({"payment_terms": label})}
                   for label in REFERENCE_PROFILES["payment_terms"]["labels"].values()],
         "methods": [{"label": label, "code": method_code(label)}
                     for label in REFERENCE_PROFILES["method"]["labels"].values()],

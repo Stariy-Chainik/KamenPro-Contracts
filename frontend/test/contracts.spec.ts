@@ -14,7 +14,7 @@ describe('sales record identifier', () => {
 
 describe('contract payment preview', () => {
   it('shows all payment stages and keeps kopecks', () => {
-    expect(paymentAmounts('71500', '50/20/20/10')).toEqual(['35750.00', '14300.00', '14300.00', '7150.00'])
+    expect(paymentAmounts('71500', '50/20/30')).toEqual(['35750.00', '14300.00', '21450.00'])
     expect(paymentAmounts('71500.01', '70/30')).toEqual(['50050.01', '0.00', '21450.00'])
     expect(paymentAmounts('10', '100')).toEqual(['10.00', '0.00', '0.00'])
   })
@@ -35,7 +35,7 @@ describe('contract filter from the payment block', () => {
   const templates = [
     { id: 'pickup-quartz', material: 'quartz', kind: 'pickup', payment_schedules: ['70/30'] },
     { id: 'company-quartz', material: 'quartz', kind: 'turnkey', payment_schedules: ['100'] },
-    { id: 'preliminary-quartz', material: 'quartz', kind: 'preliminary', payment_schedules: ['50/20/20/10'] }
+    { id: 'preliminary-quartz', material: 'quartz', kind: 'preliminary', payment_schedules: ['50/20/30'] }
   ]
   const card = { material_code: 'quartz', delivery_type: 'Самовывоз', templates } as ContractCard
   it('recomputes the template after manual selection of missing terms', () => {

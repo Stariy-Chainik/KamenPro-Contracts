@@ -242,9 +242,9 @@ def prepare_document(source, target, template_id):
             previous = following
             following = following.getnext()
             body.remove(previous)
-    address = one("13. РЕКВИЗИТЫ").insert_paragraph_before("Адрес Объекта: {{address}}")
+    requisites_heading = one("13. РЕКВИЗИТЫ")
     # Filled requisites and the source signature must fit together, without a split row.
-    address.paragraph_format.page_break_before = True
+    requisites_heading.paragraph_format.page_break_before = True
     for p in list(all_paragraphs(doc)):
         if re.match(r"Я,\s*_", p.text.strip()):
             for slot in ("customer", "registration", "passport"):
@@ -335,7 +335,7 @@ def prepare_document(source, target, template_id):
     # Filled text must flow around the original floating signatures/stamps.
     # Preserve their pixels and size; the source wrapNone lets text run underneath.
     for node in body:
-        if node is address._p:
+        if node is requisites_heading._p:
             break
         for anchor in node.iter(qn("wp:anchor")):
             wrap = anchor.find(qn("wp:wrapNone"))

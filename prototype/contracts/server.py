@@ -14,7 +14,8 @@ import time
 from urllib.parse import parse_qs, urlsplit
 
 from .engine import build_archive, payment_from_fields
-from backends.python.django.contracts.card_fields import iso_date, object_address
+from backends.python.django.contracts.card_fields import iso_date
+from backends.python.django.contracts.payment_rules import display_terms
 from backends.python.django.contracts.payment_rules import check_card_payment
 from backends.python.django.contracts.definitions import definition, template_choices
 from backends.python.django.contracts.materials import material_code
@@ -150,7 +151,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/local-contracts/card':
             card = dict(self.server.config['fields'])
             card['date'] = iso_date(card.get('date'))
-            card['address'] = object_address(card.get('address'))
+            card.pop('address', None)
+            card['payment_terms'] = display_terms(card.get('payment_terms', ''))
             card['scheme'] = payment_from_fields(card)
             card['passport_pending'] = False
             card.setdefault('contacts', [])

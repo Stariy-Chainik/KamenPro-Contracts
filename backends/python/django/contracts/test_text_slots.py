@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 
 from django.test import SimpleTestCase
 from docx import Document
+from docx.enum.text import WD_TAB_ALIGNMENT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Pt
@@ -82,7 +83,11 @@ class TextSlotTests(SimpleTestCase):
             build_docx(root / "prepared.docx", data, [], root / "result.docx", passport_pending=True)
             result = Document(root / "result.docx")
             date = next(p for p in result.paragraphs if p.text.startswith("г. Москва"))
-            self.assertEqual(date.text, "г. Москва" + " " * 117 + "16.11.2026")
+            self.assertEqual(date.text, "г. Москва\t16.11.2026")
+            tab = date.paragraph_format.tab_stops[0]
+            self.assertEqual(tab.alignment, WD_TAB_ALIGNMENT.RIGHT)
+            section = result.sections[0]
+            self.assertEqual(tab.position, section.page_width - section.left_margin - section.right_margin)
             intro = next(p for p in result.paragraphs if p.text.startswith("Гражданин"))
             vendor = next(r for r in intro.runs if r.text == "Тестовый подрядчик.")
             self.assertEqual(vendor._r.xml, vendor_xml)

@@ -606,7 +606,17 @@
       "contractNumber": "Contract: {number}",
       "steps": "1. Choose a record → 2. Review data and attachments → 3. Download Word and PDF",
       "readAt": "Loaded: {time} (Moscow). Reloading clears manual changes and confirmations.",
-      "back": "Choose another record",
+      "back": "Back to sales records",
+      "home": "Application home",
+      "customerStatus": "Customer details",
+      "status": {
+        "ready": "Complete",
+        "partial": "Partially complete",
+        "not_selected": "No contract customer selected",
+        "choose": "Choose customer or requisites",
+        "company": "Company · enter details in form",
+        "unavailable": "Could not check"
+      },
       "returnTo": "Return to record #{id}",
       "record": "Record #{id}",
       "loading": "Reading the record and downloading its attachments from Bitrix24…",

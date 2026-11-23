@@ -63,7 +63,7 @@ def public_definition(entry, available_variants, material="", *, pickup=False):
 
 def template_choices(entries, material, delivery_type="", scheme=""):
     pickup = str(delivery_type).strip().casefold() == "самовывоз"
-    specific_schedule = scheme in ("100", "50/20/20/10")
+    specific_schedule = scheme in ("100", "50/20/30")
     templates = [
         public_definition(definition(entry["id"]), entry["variants"], material, pickup=pickup and not specific_schedule)
         for entry in entries

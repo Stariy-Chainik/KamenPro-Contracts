@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 
-from .card_fields import iso_date
+from .card_fields import iso_date, postal_address
 from .catalog import ContractError
 
 PASSPORT_FIELDS = ("passport", "issued_by", "issued_date", "registration")
@@ -12,6 +12,53 @@ REQUISITE_FIELDS = [
     "ID", "ENTITY_TYPE_ID", "ENTITY_ID", "NAME", "RQ_IDENT_DOC", "RQ_IDENT_DOC_SER",
     "RQ_IDENT_DOC_NUM", "RQ_IDENT_DOC_DATE", "RQ_IDENT_DOC_ISSUED_BY",
 ]
+
+
+ADDRESS_FIELDS = ["ENTITY_TYPE_ID", "ENTITY_ID", "TYPE_ID", "POSTAL_CODE", "COUNTRY",
+                  "REGION", "PROVINCE", "CITY", "ADDRESS_1", "ADDRESS_2"]
+LINK_FIELDS = ("UF_CRM_1754660203944", "UF_CRM_1754660221233", "UF_CRM_1754660251870")
+
+
+def linked_passport(domain, contact):
+    result = dict.fromkeys(PASSPORT_FIELDS, "")
+    if domain != "kamenpro.bitrix24.ru":
+        return result
+    number, issuer, address = (str(contact.get(k) or "").strip() for k in LINK_FIELDS)
+    dates = list(re.finditer(r"\b(?:\d{2}\.\d{2}\.\d{4}|\d{4}-\d{2}-\d{2})\b", issuer))
+    if len(dates) == 1 and (day := iso_date(dates[0][0])):
+        result["issued_date"] = day
+        issuer = (issuer[:dates[0].start()] + " " + issuer[dates[0].end():]).strip(" ,;")
+    elif dates:
+        issuer = ""
+    result.update(passport=number, issued_by=issuer, registration=postal_address(address))
+    return result
+
+
+def identity_fields(domain, contact, record, addresses):
+    linked = linked_passport(domain, contact)
+    if record is None:
+        return linked
+    number = " ".join(str(record.get(k) or "").strip() for k in ("RQ_IDENT_DOC_SER", "RQ_IDENT_DOC_NUM")).strip()
+    # Never borrow an issuer or address from a conflicting passport.
+    if number and linked["passport"] and re.sub(r"\D", "", number) != re.sub(r"\D", "", linked["passport"]):
+        linked = dict.fromkeys(PASSPORT_FIELDS, "")
+    result = {"passport": number or linked["passport"],
+              "issued_by": str(record.get("RQ_IDENT_DOC_ISSUED_BY") or "").strip() or linked["issued_by"],
+              "issued_date": iso_date(record.get("RQ_IDENT_DOC_DATE")) or linked["issued_date"],
+              "registration": linked["registration"]}
+    if len(addresses) == 1:
+        parts = dict.fromkeys(postal_address(addresses[0].get(k)) for k in ADDRESS_FIELDS[3:])
+        result["registration"] = ", ".join(part for part in parts if part) or result["registration"]
+    return result
+
+
+def is_passport(record):
+    document = str(record.get("RQ_IDENT_DOC") or "").strip().casefold()
+    return not document or "паспорт" in document or "passport" in document
+
+
+def passport_complete(fields):
+    return all(fields.get(k) for k in PASSPORT_FIELDS) and len(re.sub(r"\D", "", fields["passport"])) == 10
 
 
 def contact_id(value):
@@ -105,23 +152,19 @@ def load(reader, item_id, selected_contact, selected_requisite=0):
     if chosen is None:
         if records:
             result["passport_status"] = "choose_requisite"
+        else:
+            result.update(identity_fields(reader.account.domain, contact, None, []))
+            if any(result[k] for k in PASSPORT_FIELDS):
+                result["passport_status"] = "complete" if passport_complete(result) else "incomplete"
         return seal(result)
     result["requisite_id"] = int(chosen["ID"])
-    document = str(chosen.get("RQ_IDENT_DOC") or "").strip().casefold()
-    if document and "паспорт" not in document and "passport" not in document:
+    if not is_passport(chosen):
         result["passport_status"] = "other_document"
         return seal(result)
-    result.update(
-        passport=" ".join(str(chosen.get(k) or "").strip()
-                          for k in ("RQ_IDENT_DOC_SER", "RQ_IDENT_DOC_NUM")).strip(),
-        issued_by=str(chosen.get("RQ_IDENT_DOC_ISSUED_BY") or "").strip(),
-        issued_date=iso_date(chosen.get("RQ_IDENT_DOC_DATE")),
-    )
     try:
         addresses = reader.call("crm.address.list", {
             "filter": {"ENTITY_TYPE_ID": 8, "ENTITY_ID": result["requisite_id"], "TYPE_ID": 4},
-            "select": ["ENTITY_TYPE_ID", "ENTITY_ID", "TYPE_ID", "POSTAL_CODE", "COUNTRY",
-                       "REGION", "PROVINCE", "CITY", "ADDRESS_1", "ADDRESS_2"],
+            "select": ADDRESS_FIELDS,
         })
     except ContractError:
         addresses = []
@@ -130,11 +173,8 @@ def load(reader, item_id, selected_contact, selected_requisite=0):
                 or int(address.get("ENTITY_ID", -1)) != result["requisite_id"]
                 or int(address.get("TYPE_ID", -1)) != 4):
             raise ContractError("Адрес не принадлежит выбранным реквизитам", 403)
-    if len(addresses) == 1:
-        parts = list(dict.fromkeys(str(addresses[0].get(k) or "").strip() for k in (
-            "POSTAL_CODE", "COUNTRY", "REGION", "PROVINCE", "CITY", "ADDRESS_1", "ADDRESS_2")))
-        result["registration"] = ", ".join(part for part in parts if part)
-    result["passport_status"] = "complete" if all(result[k] for k in PASSPORT_FIELDS) else "incomplete"
+    result.update(identity_fields(reader.account.domain, contact, chosen, addresses))
+    result["passport_status"] = "complete" if passport_complete(result) else "incomplete"
     return seal(result)
 
 

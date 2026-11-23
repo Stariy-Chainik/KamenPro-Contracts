@@ -21,16 +21,16 @@ def valid_data():
                 phone='+7 000 000-00-00', email='', address='Тестовый адрес',
                 passport='ТЕСТ 000000', issued_by='Тестовый орган', issued_date='2020-01-01',
                 registration='Тестовый адрес регистрации', variant='1', amount='71500.01',
-                scheme='50/20/20/10', method='online', min_days=12, max_days=19,
+                scheme='50/20/30', method='online', min_days=12, max_days=19,
                 attachments_confirmed=True, template_confirmed=True,
                 template='preliminary-acrylic', product='other')
 
 
 class EngineTests(unittest.TestCase):
     def test_payment_rounding_keeps_total_exact(self):
-        for scheme in ('70/30', '80/20', '50/20/20/10', '100'):
+        for scheme in ('70/30', '80/20', '50/20/30', '100'):
             self.assertEqual(sum(payments('71500.01', scheme)), Decimal('71500.01'))
-        self.assertEqual(payments('71500', '50/20/20/10'), (Decimal('35750'), Decimal('14300'), Decimal('14300'), Decimal('7150')))
+        self.assertEqual(payments('71500', '50/20/30'), (Decimal('35750'), Decimal('14300'), Decimal('21450')))
         for bad in ('NaN', 'Infinity', '-1', '0', 'nope'):
             with self.assertRaises(ValueError):
                 payments(bad, '70/30')
@@ -129,7 +129,8 @@ class HarnessTests(unittest.TestCase):
                 self.server.config['fields'] = fields
                 with urlopen(request) as response:
                     card = json.load(response)
-                self.assertEqual((card['date'], card['address']), expected)
+                self.assertEqual(card['date'], expected[0])
+                self.assertNotIn('address', card)
 
     def test_material_recommendations_follow_snapshot_not_stale_code(self):
         self.server.catalog['templates'].append({'id': 'preliminary-quartz', 'variants': {'1': 'test.docx'}})

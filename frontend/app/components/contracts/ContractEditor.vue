@@ -34,12 +34,12 @@ const product = ref('')
 const selectedScheme = ref('')
 const form = reactive<ContractForm>({
   variant: '1', number: '', date: '', customer: '', phone: '', email: '',
-  address: '', amount: '', scheme: '', method: '', min_days: 12, max_days: 19,
+  amount: '', scheme: '', method: '', min_days: 12, max_days: 19,
   passport: '', issued_by: '', issued_date: '', registration: '', pickup_recipient: '', pickup_delegate: '',
   company_name: '', company_ogrn: '', company_inn: '', company_kpp: '', company_address: '',
   company_director: '', company_director_genitive: '', company_bank: '', company_account: '', company_bik: '', company_corr_account: ''
 })
-const allFields = ['number', 'date', 'customer', 'phone', 'email', 'address', 'amount', 'passport', 'issued_by', 'issued_date', 'registration'] as const
+const allFields = ['number', 'date', 'customer', 'phone', 'email', 'amount', 'passport', 'issued_by', 'issued_date', 'registration'] as const
 const uploadedFiles = ref<Attachment[]>([])
 const selectedContact = ref('')
 const selectedRequisite = ref('')
@@ -84,7 +84,7 @@ const fields = computed(() => allFields.filter(key => (!isCompany.value || key !
 const documentScheme = computed(() => chosenTemplate.value?.document_payment_schedule || form.scheme)
 const totals = computed(() => paymentAmounts(form.amount, documentScheme.value))
 const paymentStages = computed(() => totals.value.map((amount, index) => {
-  const label = documentScheme.value === '50/20/20/10'
+  const label = documentScheme.value === '50/20/30'
     ? t('contracts.installment', { index: index + 1 })
     : t(index === 2 ? balanceLabelKey(chosenTemplate.value, form.variant) : `contracts.stage${index}`)
   return { amount, label }
@@ -334,7 +334,7 @@ async function loadCard(fromLive = false) {
     lookupId.value = String(card.value.source_id)
     selectedContact.value = card.value.default_contact_id ? String(card.value.default_contact_id)
       : card.value.contacts?.length ? '' : 'manual'
-    for (const key of ['number', 'date', 'customer', 'phone', 'email', 'address', 'amount', 'scheme', 'method'] as const) {
+    for (const key of ['number', 'date', 'customer', 'phone', 'email', 'amount', 'scheme', 'method'] as const) {
       Object.assign(form, { [key]: card.value[key] })
     }
     const days = (value: unknown) => Number.isInteger(Number(value)) && Number(value) > 0 ? Number(value) : undefined
@@ -399,9 +399,10 @@ onUnmounted(() => {
     <template #body>
       <B24Alert v-if="busy" :title="t('contracts.working')" class="mx-auto mb-4 max-w-5xl" />
       <div class="mx-auto w-full min-w-0 max-w-5xl space-y-5 pb-12" :inert="busy" :aria-busy="busy">
+        <B24Button v-if="loaded && !pickerVisible" :label="t('contracts.picker.back')" color="air-secondary" @click="pickerVisible = true" />
+        <B24Button v-if="mode === 'portal' && pickerVisible" to="/" :label="t('contracts.picker.home')" color="air-secondary" />
         <B24Alert color="air-primary" :title="t(mode === 'portal' ? 'contracts.readOnlyTitle' : 'contracts.localTitle')" :description="t(mode === 'portal' ? 'contracts.readOnlyDescription' : 'contracts.localDescription')" />
         <ContractPicker v-if="!initializing && pickerVisible" :mode="mode" :embedded="embedded" :disabled="busy || retrieving" @open="openSelection" @snapshot="openSnapshot" />
-        <B24Button v-if="!embedded && loaded && !pickerVisible" :label="t('contracts.picker.back')" color="air-secondary" @click="pickerVisible = true" />
         <B24Button v-if="loaded && pickerVisible" :label="t('contracts.picker.returnTo', { id: card?.source_id })" color="air-secondary" @click="pickerVisible = false" />
         <B24Alert v-if="loaded && !pickerVisible && card?.stage && !card.eligible" :title="t('contracts.snapshotStage', { stage: card.stage })" color="air-secondary" />
         <B24Alert v-if="error" color="air-primary-alert" :title="error" />
@@ -471,7 +472,7 @@ onUnmounted(() => {
               <B24Button v-if="cardIdentifier(selectedContact) && chosenTemplate" :label="t('contracts.customerData.reload')" color="air-secondary" :disabled="customerLoading" class="mb-4" @click="loadCustomer(Number(selectedRequisite) || 0, selectedRequisite === '0')" />
             </template>
             <div class="grid gap-4 md:grid-cols-2">
-              <B24FormField v-for="key in fields" :key="key" :label="t(`contracts.fields.${key}`)" :help="key === 'address' ? t('contracts.addressHelp') : undefined" :required="key !== 'email'">
+              <B24FormField v-for="key in fields" :key="key" :label="t(`contracts.fields.${key}`)" :required="key !== 'email'">
                 <B24Input v-model="form[key]" :disabled="customerLoading && (personFields as readonly string[]).includes(key)" :type="key === 'date' || key === 'issued_date' ? 'date' : 'text'" :autocomplete="key.startsWith('issued') || key === 'passport' || key === 'registration' ? 'off' : undefined" class="w-full" />
               </B24FormField>
               <B24FormField :label="t('contracts.minDays')"><B24InputNumber v-model="form.min_days" :min="1" :max="365" /></B24FormField>

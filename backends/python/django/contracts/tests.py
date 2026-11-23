@@ -155,7 +155,7 @@ class ReaderTests(SimpleTestCase):
         params = next(c.args[1] for c in calls if c.args[0] == "crm.item.list")
         self.assertEqual(params["filter"], {"=categoryId": 13, "=stageId": self.item["stageId"]})
         self.assertEqual(params["entityTypeId"], 1038)
-        self.assertNotIn("UF_customer", params["select"])
+        self.assertIn("UF_customer", params["select"])
         self.assertNotIn("UF_specifications", params["select"])
         self.assertFalse(any(c.args[0] == "crm.contact.get" for c in calls))
         self.assertNotIn("SECRET", json.dumps(result))
@@ -175,7 +175,7 @@ class ReaderTests(SimpleTestCase):
         with patch.object(reader, "schema", side_effect=lambda original=True: FIELDS if original else default_fields):
             result = reader.list_cards(13)
         self.assertEqual(result["items"][0]["number"], self.item["UF_number"])
-        params = self.account.call_method.call_args.args[1]
+        params = next(c.args[1] for c in self.account.call_method.call_args_list if c.args[0] == "crm.item.list")
         self.assertIn("ufNumber", params["select"])
         self.assertNotIn("UF_number", params["select"])
         self.assertNotIn("useOriginalUfNames", params)
@@ -183,7 +183,7 @@ class ReaderTests(SimpleTestCase):
     def test_list_keyset_pagination_and_empty_page(self):
         self.list_fixture([{**self.item, "id": i} for i in range(100, 50, -1)])
         self.assertEqual(CardReader(self.account).list_cards(13, 101)["next_before"], 51)
-        params = self.account.call_method.call_args.args[1]
+        params = next(c.args[1] for c in self.account.call_method.call_args_list if c.args[0] == "crm.item.list")
         self.assertEqual(params["filter"]["<id"], 101)
         self.list_fixture([])
         self.assertEqual(CardReader(self.account).list_cards(13, 51)["items"], [])
@@ -339,7 +339,8 @@ class ReaderTests(SimpleTestCase):
         for label in ("100-0", "100/0/0", "100 / 0"):
             self.assertEqual(payment_from_fields({"payment_terms": label}), "100")
         self.assertEqual(method_code("По ссылке СБП"), "online")
-        self.assertEqual(payment_from_fields({"payment_terms": "50/20/30"}), "")
+        for label in ("50/20/30", "50/20/20/10 (предварительный договор)", "50/20/20"):
+            self.assertEqual(payment_from_fields({"payment_terms": label}), "50/20/30")
 
     def test_material_metadata_takes_priority_over_verified_dictionary(self):
         self.account.domain = PROFILE["domain"]
@@ -362,12 +363,11 @@ class ReaderTests(SimpleTestCase):
 
     def test_measurement_address_is_independent_of_delivery(self):
         self.item["UF_delivery_type"] = "Самовывоз"
-        for source, expected in (("  Самовывоз|;|123", ""), ("САМОВЫВОЗ.", ""), ("", ""),
-                                 ("Тестовая ул., 5 (самовывоз)|;|123", "Тестовая ул., 5 (самовывоз)")):
+        for source in ("  Самовывоз|;|123", "САМОВЫВОЗ.", "", "Тестовая ул., 5 (самовывоз)|;|123"):
             with self.subTest(source=source):
                 self.item["UF_address"] = source
                 card, _ = CardReader(self.account).load(14551)
-                self.assertEqual(card["address"], expected)
+                self.assertNotIn("address", card)
                 self.assertEqual(card["delivery_type"], "Самовывоз")
 
     def test_address_metadata_and_messenger_email_do_not_enter_contract(self):
@@ -386,7 +386,7 @@ class ReaderTests(SimpleTestCase):
 
         self.account.call_method.side_effect = call
         card, _ = reader.load(15095)
-        self.assertEqual(card["address"], "Тестовый объект")
+        self.assertNotIn("address", card)
         self.assertEqual(card["email"], "client@example.org")
 
     def test_explicit_mapping_resolves_duplicate_titles(self):

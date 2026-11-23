@@ -23,28 +23,55 @@ const columns = computed(() => [
   { accessorKey: 'id', header: t('contracts.picker.id') },
   { accessorKey: 'title', header: t('contracts.picker.card') },
   { accessorKey: 'material', header: t('contracts.materialFromCard') },
+  { accessorKey: 'customer_status', header: t('contracts.picker.customerStatus') },
   { id: 'select', header: t('contracts.picker.select') }
 ])
+let loadedPages = 0
 async function refresh(append = false) {
   if (listing.value || props.disabled) return
   listing.value = true
   error.value = ''
-  if (!append) { items.value = []; nextBefore.value = null; checked.value = []; handoffNotice.value = '' }
   try {
-    const before = append ? nextBefore.value ?? undefined : undefined
-    const page = props.mode === 'portal'
-      ? await api.listContractCards(before)
-      : await api.localContractCall<ContractList>('cards' + (before ? `?before=${before}` : ''))
-    const previous = append ? items.value : []
-    items.value = [...previous, ...page.items.filter(item => !previous.some(old => old.id === item.id))]
-    nextBefore.value = page.next_before
-    if (!append && !page.next_before && page.items.length === 1) checked.value = [page.items[0]!.id]
+    let before = append ? nextBefore.value : null
+    const fresh = append ? [...items.value] : []
+    let pages = 0
+    do {
+      const page: ContractList = props.mode === 'portal'
+        ? await api.listContractCards(before ?? undefined)
+        : await api.localContractCall<ContractList>('cards' + (before ? `?before=${before}` : ''))
+      fresh.push(...page.items.filter(item => !fresh.some(old => old.id === item.id)))
+      if (before && page.next_before && page.next_before >= before) throw new Error('Invalid list cursor')
+      before = page.next_before
+      pages++
+    } while (!append && before && pages < loadedPages)
+    const firstLoad = loadedPages === 0
+    loadedPages = append ? loadedPages + pages : pages
+    items.value = fresh
+    nextBefore.value = before
+    checked.value = checked.value.filter(id => fresh.some(item => item.id === id))
+    if (firstLoad && !before && fresh.length === 1) checked.value = [fresh[0]!.id]
   } catch {
+    items.value = []
+    checked.value = []
+    nextBefore.value = null
+    loadedPages = 0
     error.value = t('contracts.picker.listError')
   } finally {
     listing.value = false
   }
 }
+let timer: ReturnType<typeof setInterval> | undefined
+function refreshVisible() {
+  if (live.value && !initializing.value && document.visibilityState === 'visible') void refresh()
+}
+onMounted(() => {
+  timer = setInterval(refreshVisible, 60000)
+  document.addEventListener('visibilitychange', refreshVisible)
+})
+onBeforeUnmount(() => {
+  clearInterval(timer)
+  document.removeEventListener('visibilitychange', refreshVisible)
+})
 onMounted(async () => {
   try {
     if (props.mode === 'portal') {
@@ -111,6 +138,7 @@ onMounted(async () => {
           <p class="font-semibold">{{ t('contracts.picker.record', { id: item.id }) }}</p>
           <p class="mt-1 break-words">{{ item.title || t('contracts.picker.untitled') }}</p>
           <p class="mt-1 text-sm">{{ t('contracts.picker.contractNumber', { number: item.number || t('contracts.empty') }) }} · {{ item.material || t('contracts.unavailable') }}</p>
+          <p class="mt-1 text-sm">{{ t('contracts.picker.customerStatus') }} · {{ t(`contracts.picker.status.${item.customer_status || 'unavailable'}`) }}</p>
           <B24Checkbox :model-value="checked.includes(item.id)" :label="t('contracts.picker.selectCard', { id: item.id })" :disabled="disabled || listing" class="mt-3" @update:model-value="toggle(item.id, $event)" />
         </div>
       </div>
@@ -121,6 +149,7 @@ onMounted(async () => {
             <p class="mt-1 text-sm">{{ t('contracts.picker.contractNumber', { number: row.original.number || t('contracts.empty') }) }}</p>
           </template>
           <template #material-cell="{ row }">{{ row.original.material || t('contracts.unavailable') }}</template>
+          <template #customer_status-cell="{ row }"><span class="whitespace-normal">{{ t(`contracts.picker.status.${row.original.customer_status || 'unavailable'}`) }}</span></template>
           <template #select-cell="{ row }">
             <B24Checkbox :model-value="checked.includes(row.original.id)" :aria-label="t('contracts.picker.selectCard', { id: row.original.id })" :disabled="disabled || listing" @update:model-value="toggle(row.original.id, $event)" />
           </template>

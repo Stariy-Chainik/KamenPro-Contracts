@@ -1,5 +1,5 @@
 export type Attachment = { id: string, name: string, role?: string, material?: string, preview?: string, previewUnavailable?: boolean }
-export type ContractListItem = { id: number, title: string, number: string, amount: string, material: string }
+export type ContractListItem = { id: number, title: string, number: string, amount: string, material: string, customer_status: string }
 export type ContractList = { portal?: string, employee?: number, items: ContractListItem[], next_before: number | null, stage: string }
 export type ContractContact = { id: number, name: string, phone: string }
 export type CustomerDetails = {
@@ -47,7 +47,6 @@ export type ContractCard = {
   customer: string
   phone: string
   email: string
-  address: string
   amount: string
   material: string
   min_days: number
@@ -74,7 +73,7 @@ export function amountInKopecks(amount: string): number | null {
 
 export function paymentAmounts(amount: string, scheme: string): string[] {
   const schedules: Record<string, number[]> = {
-    '70/30': [70, 0, 30], '80/20': [80, 0, 20], '50/20/20/10': [50, 20, 20, 10], '50/20/30': [50, 20, 30], '100': [100, 0, 0]
+    '70/30': [70, 0, 30], '80/20': [80, 0, 20], '50/20/30': [50, 20, 30], '100': [100, 0, 0]
   }
   const percentages = schedules[scheme]
   const total = amountInKopecks(amount)
@@ -90,7 +89,7 @@ export function paymentAmounts(amount: string, scheme: string): string[] {
 
 export function paymentTemplates(card: ContractCard | undefined, scheme: string): ContractTemplate[] {
   if (!scheme || !card) return []
-  const special = scheme === '100' || scheme === '50/20/20/10'
+  const special = scheme === '100' || scheme === '50/20/30'
   const pickup = card.delivery_type?.trim().toLowerCase() === 'самовывоз'
   return (card.templates ?? []).filter(item => item.payment_schedules.includes(scheme))
     .map(item => ({ ...item, recommended: item.material === card.material_code && (special || !pickup || item.kind === 'pickup') }))
@@ -120,7 +119,7 @@ export function reconcileAttachments(current: SelectedAttachment[], source: Atta
 
 export type ContractForm = Partial<Record<CompanyField, string>> & {
   variant: string, number: string, date: string, customer: string, phone: string, email: string,
-  address: string, amount: string, scheme: string, method: string,
+  amount: string, scheme: string, method: string,
   min_days: number | undefined, max_days: number | undefined,
   passport: string, issued_by: string, issued_date: string, registration: string,
   pickup_recipient?: string, pickup_delegate?: string
@@ -134,7 +133,7 @@ export function contractIssues(form: ContractForm, selection: {
 }): string[] {
   const issues: string[] = []
   const meta = selection.templateMeta
-  for (const field of ['number', 'customer', 'phone', 'address'] as const) {
+  for (const field of ['number', 'customer', 'phone'] as const) {
     if (field === 'customer' && meta?.customer_type === 'company') continue
     if (!form[field].trim()) issues.push(field)
   }
@@ -154,7 +153,7 @@ export function contractIssues(form: ContractForm, selection: {
     && new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value
   if (!validDate(form.date)) issues.push('date')
   if (amountInKopecks(form.amount) === null) issues.push('amount')
-  if (!(meta?.payment_schedules ?? ['70/30', '80/20', '50/20/20/10', '100']).includes(form.scheme)) issues.push('payment')
+  if (!(meta?.payment_schedules ?? ['70/30', '80/20', '50/20/30', '100']).includes(form.scheme)) issues.push('payment')
   if (!(meta?.payment_methods ?? ['online', 'cash', 'bank']).includes(form.method)) issues.push('method')
   if (meta && !meta.available_variants.includes(form.variant)) issues.push('variant')
   if (!Number.isInteger(form.min_days) || !Number.isInteger(form.max_days)
