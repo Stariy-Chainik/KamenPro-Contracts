@@ -8,10 +8,9 @@ from docx.oxml.ns import qn
 from docx.shared import Inches
 from PIL import Image
 
-from .engine import replace_paragraph
+from .docx_tools import node_text, replace_paragraph
 from .flow_layout import normalize_source_layout
 from .remaining_layout import PROFILES, normalize_remaining_source
-from .signature_layout import _text
 from .test_signature_layout import words
 
 
@@ -85,7 +84,7 @@ class RemainingLayoutTests(SimpleTestCase):
         normalize_remaining_source(document, "pickup-quartz", source_hash)
         self.assertEqual(words(document), before)
         self.assertFalse(document.element.body.xpath(".//w:drawing"))
-        signatures = [t for t in document.tables if _text(t.rows[-1].cells[0]._tc).startswith("Подпись Заказчика")]
+        signatures = [t for t in document.tables if node_text(t.rows[-1].cells[0]._tc).startswith("Подпись Заказчика")]
         self.assertEqual([len(t.rows) for t in signatures], [1, 1, 1])
 
     def test_changed_pickup_shape_or_wrong_family_fails_before_mutation(self):

@@ -7,7 +7,7 @@ from docx.shared import Pt
 from docx.text.paragraph import Paragraph
 
 from .flow_layout import _table_flow, normalize_source_layout
-from .signature_layout import _text
+from .docx_tools import node_text
 from .text_slots import replace_range
 
 
@@ -31,7 +31,7 @@ def normalize_pickup_source(document, profile):
     ):
         raise ValueError("Изменилась структура самовывоза; требуется проверка вёрстки")
     requisites = document.tables[0]
-    if not _text(requisites._tbl).startswith("Заказчик:"):
+    if not node_text(requisites._tbl).startswith("Заказчик:"):
         raise ValueError("Не найдены реквизиты самовывоза")
 
     for paragraph in paragraphs:

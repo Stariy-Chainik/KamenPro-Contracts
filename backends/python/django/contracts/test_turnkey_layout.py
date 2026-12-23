@@ -10,7 +10,7 @@ from docx.oxml.ns import qn
 from docx.shared import Inches, Pt
 from PIL import Image
 
-from .engine import replace_paragraph
+from .docx_tools import replace_paragraph
 from .test_signature_layout import words
 from .turnkey_layout import (
     IMAGE_GROUPS,
