@@ -10,31 +10,86 @@ from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Pt
+from docx.text.paragraph import Paragraph
 
 from .definitions import DEFINITIONS, definition
+from .docx_tools import all_paragraphs, is_blank_paragraph, node_text, replace_paragraph
 from .package_fidelity import preserve_package_parts
+from .source_layouts import normalize_reviewed_source
 from .text_slots import replace_matches, replace_range
 
-
-def node_text(node):
-    return "".join(n.text or "" for n in node.iter(qn("w:t"))).strip()
+ATTACHMENTS_SLOT = "{{ATTACHMENTS}}"
+TRIAL_HEADER = "ПРОБНЫЙ ДОГОВОР — ДЛЯ ПРОВЕРКИ"
+COMPANY_CUSTOMER_LINES = [
+    "Заказчик:",
+    "{{company_name}}",
+    "ОГРН: {{company_ogrn}}",
+    "ИНН: {{company_inn}}",
+    "КПП: {{company_kpp}}",
+    "Адрес: {{company_address}}",
+    "Генеральный директор: {{company_director}}",
+    "Банк: {{company_bank}}",
+    "Р/с: {{company_account}}",
+    "БИК: {{company_bik}}",
+    "К/с: {{company_corr_account}}",
+    "Телефон: {{phone}}",
+    "Эл. почта: {{email}}",
+]
+PERSON_CUSTOMER_LINES = [
+    "Заказчик:",
+    "ФИО: {{customer}}",
+    "Паспорт: {{passport}}",
+    "Дата выдачи: {{issued_date_display}}",
+    "Выдан органом: {{issued_by}}",
+    "Адрес регистрации: {{registration}}",
+    "Эл. почта: {{email}}",
+    "Конт. телефон: {{phone}}",
+    "Доп. конт. телефон: {{extra_phone}}",
+]
 
 
 def prepare_document(source, target, template_id):
-    from .engine import all_paragraphs, replace_paragraph
-    from .turnkey_layout import SOURCE_PROFILES, normalize_turnkey_source
-    from .preliminary_layout import (
-        SOURCE_SHA256 as PRELIMINARY_SHA256,
-        normalize_preliminary_source,
-    )
-    from .remaining_layout import PROFILES, normalize_remaining_source
-
+    """Turn one reviewed source contract into a template with {{slots}}."""
     entry = definition(template_id)
     source_hash = hashlib.sha256(Path(source).read_bytes()).hexdigest()
     doc = Document(source)
     body = doc.element.body
-    elements = list(body)
-    texts = [node_text(node) for node in elements]
+    _remove_replaced_appendices(body, entry)
+    _insert_attachments_anchor(body)
+    normalize_reviewed_source(doc, template_id, source_hash)
+    # One list for the whole preparation: later steps remove nodes but look slots up here.
+    paragraphs = list(all_paragraphs(doc))
+    _mark_preamble_slots(paragraphs, entry)
+    _mark_payment_slots(body, paragraphs, entry)
+    _mark_customer_requisites(doc, body, entry)
+    requisites_heading = _single(paragraphs, "13. РЕКВИЗИТЫ")
+    # Filled requisites and the source signature must fit together, without a split row.
+    requisites_heading.paragraph_format.page_break_before = True
+    _mark_repeated_slots(doc)
+    if entry.get("pickup_power_of_attorney"):
+        _mark_power_of_attorney(doc)
+    if template_id == "pickup-quartz":
+        _paginate_quartz_pickup(doc, body)
+    _keep_appendix_titles_with_content(doc, body)
+    _add_trial_header(doc)
+    _wrap_text_around_floating_images(body, requisites_heading)
+    _drop_unused_images(doc)
+    doc.core_properties.author = ""
+    doc.core_properties.last_modified_by = ""
+    doc.core_properties.comments = ""
+    doc.save(target)
+    preserve_package_parts(source, target)
+
+
+def _single(paragraphs, prefix):
+    found = [p for p in paragraphs if p.text.strip().startswith(prefix)]
+    if len(found) != 1:
+        raise ValueError(f"Неоднозначная структура шаблона: {prefix}")
+    return found[0]
+
+
+def _appendix_kinds(texts):
+    """(index, kind) of every appendix title: the typed specification and the scheme are replaced."""
     markers = []
     for i, text in enumerate(texts):
         if not text.casefold().startswith("приложение"):
@@ -53,6 +108,14 @@ def prepare_document(source, target, template_id):
         else:
             kind = "retained"
         markers.append((i, kind))
+    return markers
+
+
+def _remove_replaced_appendices(body, entry):
+    """The specification and scheme come from the card's files, not from the source."""
+    elements = list(body)
+    texts = [node_text(node) for node in elements]
+    markers = _appendix_kinds(texts)
     if not any(kind == "specification" for _, kind in markers):
         raise ValueError("В исходнике не найден блок ТЗ")
     for position, (start, kind) in enumerate(markers):
@@ -67,51 +130,35 @@ def prepare_document(source, target, template_id):
         for node in elements[start:end]:
             if node.getparent() is body:
                 body.remove(node)
-    # All selected files go immediately after the contract, before retained appendices.
+
+
+def _insert_attachments_anchor(body):
+    """All selected files go immediately after the contract, before retained appendices."""
     first_appendix = next(
         node for node in body if node_text(node).casefold().startswith("приложение")
     )
     previous = first_appendix.getprevious()
-    while (
-        previous is not None
-        and previous.tag == qn("w:p")
-        and not node_text(previous)
-        and not list(previous.iter(qn("w:drawing")))
-    ):
+    while previous is not None and is_blank_paragraph(previous):
         following = previous.getprevious()
         body.remove(previous)
         previous = following
     anchor = OxmlElement("w:p")
     run, text = OxmlElement("w:r"), OxmlElement("w:t")
-    text.text = "{{ATTACHMENTS}}"
+    text.text = ATTACHMENTS_SLOT
     run.append(text)
     anchor.append(run)
     first_appendix.addprevious(anchor)
-    if template_id == "turnkey-acrylic":
-        if source_hash in SOURCE_PROFILES:
-            normalize_turnkey_source(doc, source_hash)
-    elif (
-        template_id == "preliminary-acrylic"
-        and source_hash == PRELIMINARY_SHA256
-    ):
-        normalize_preliminary_source(doc)
-    elif source_hash in PROFILES:
-        normalize_remaining_source(doc, template_id, source_hash)
-    paragraphs = list(all_paragraphs(doc))
 
-    def one(prefix):
-        found = [p for p in paragraphs if p.text.strip().startswith(prefix)]
-        if len(found) != 1:
-            raise ValueError(f"Неоднозначная структура шаблона: {prefix}")
-        return found[0]
 
-    title = one("ДОГОВОР ПОДРЯДА №")
+def _mark_preamble_slots(paragraphs, entry):
+    """Number, date, customer in the preamble, price and production terms."""
+    title = _single(paragraphs, "ДОГОВОР ПОДРЯДА №")
     replace_range(title, title.text.index("№") + 1, len(title.text), " {{number}}")
-    date_paragraph = one("г. Москва")
+    date_paragraph = _single(paragraphs, "г. Москва")
     date_start = re.match(r"г\. Москва\s*", date_paragraph.text).end()
     replace_range(date_paragraph, date_start, len(date_paragraph.text), "{{date_display}}")
     if entry["customer_type"] == "company":
-        intro = one("Общество с ограниченной ответственностью")
+        intro = _single(paragraphs, "Общество с ограниченной ответственностью")
         replace_matches(
             intro, r"^Общество с ограниченной ответственностью\s+_+", "{{company_name}}", count=1
         )
@@ -120,15 +167,15 @@ def prepare_document(source, target, template_id):
             if count != 1:
                 raise ValueError("Не найдены реквизиты юрлица в преамбуле")
     else:
-        intro = one("Гражданин(ка) РФ")
+        intro = _single(paragraphs, "Гражданин(ка) РФ")
         customer = re.search(r"Гражданин\(ка\) РФ\s*(.*?)(?=,\s*именуемый)", intro.text)
         replace_range(intro, customer.start(1), customer.end(1), "{{customer}}")
-    price = one("3.1.")
+    price = _single(paragraphs, "3.1.")
     amount_start = re.search(r"составляет:\s*", price.text).end()
     tax = re.search(r",?\s*НДС", price.text)
     amount_end = tax.start() if tax else len(price.text.rstrip(".\n "))
     replace_range(price, amount_start, amount_end, "{{total_text}}")
-    deadline = one("2.1.")
+    deadline = _single(paragraphs, "2.1.")
     days = re.search(
         r"от\s+(12\s*\([^)]*\)),?\s*но не позднее\s+(19\s*\([^)]*\))", deadline.text
     )
@@ -136,19 +183,28 @@ def prepare_document(source, target, template_id):
         raise ValueError("Сроки исходника требуют отдельного адаптера")
     replace_range(deadline, days.start(2), days.end(2), "{{max_days}}")
     replace_range(deadline, days.start(1), days.end(1), "{{min_days}}")
+
+
+def _disable_numbering(paragraph):
+    # The generated text includes its clause number explicitly.
+    paragraph._p.get_or_add_pPr().get_or_add_numPr().get_or_add_numId().val = 0
+
+
+def _mark_payment_slots(body, paragraphs, entry):
+    """Clause 3.3: the schedule is written from the form, each family has its own source shape."""
     if entry["customer_type"] == "company":
-        payment = one("3.3.")
+        payment = _single(paragraphs, "3.3.")
         replace_matches(payment, r"_{3,}\s*рублей 00 копеек", "{{total_text}}", count=1)
     elif entry["kind"] == "pickup":
-        heading = one("Оплата производится в следующем порядке:")
-        heading._p.get_or_add_pPr().get_or_add_numPr().get_or_add_numId().val = 0
+        heading = _single(paragraphs, "Оплата производится в следующем порядке:")
+        _disable_numbering(heading)
         replace_paragraph(heading, "{{payment_heading}}")
-        replace_paragraph(one("3.3.1."), "{{payment_first}}")
-        replace_paragraph(one("3.3.2."), "{{payment_last}}")
+        replace_paragraph(_single(paragraphs, "3.3.1."), "{{payment_first}}")
+        replace_paragraph(_single(paragraphs, "3.3.2."), "{{payment_last}}")
         if any(p.text.strip().startswith("3.4.1.") for p in paragraphs):
             # One quartz source also has the separate 100% bank-payment clause.
             # Keep it consistent with the schedule explicitly selected in the form.
-            replace_paragraph(one("3.4.1."), "{{payment_bank}}")
+            replace_paragraph(_single(paragraphs, "3.4.1."), "{{payment_bank}}")
     else:
         heading = next(p for p in paragraphs if re.match(r"^3\.3\.\s", p.text.strip()))
         replace_paragraph(heading, "{{payment_heading}}")
@@ -156,15 +212,14 @@ def prepare_document(source, target, template_id):
             p for p in paragraphs if re.match(r"^(?:3\.3\.1\.\s*)?Предоплату", p.text.strip())
         )
         # This slot is an automatic numbered list in the source turnkey contracts.
-        # The generated text includes its number explicitly, so disable that list here.
-        first._p.get_or_add_pPr().get_or_add_numPr().get_or_add_numId().val = 0
+        _disable_numbering(first)
         replace_paragraph(first, "{{payment_first}}")
         if entry["kind"] == "preliminary":
-            replace_paragraph(one("3.3.2."), "{{payment_second}}")
-            replace_paragraph(one("3.3.3."), "{{payment_last}}")
+            replace_paragraph(_single(paragraphs, "3.3.2."), "{{payment_second}}")
+            replace_paragraph(_single(paragraphs, "3.3.3."), "{{payment_last}}")
         else:
-            replace_paragraph(one("3.3.2."), "{{payment_last}}")
-        bank = one("3.4.1.")
+            replace_paragraph(_single(paragraphs, "3.3.2."), "{{payment_last}}")
+        bank = _single(paragraphs, "3.4.1.")
         replace_paragraph(bank, "{{payment_bank}}")
         # One reviewed source splits the amount across a manual page-signature line.
         following = bank._p.getnext()
@@ -173,78 +228,50 @@ def prepare_document(source, target, template_id):
             if re.match(r"^_+\s*рублей 00 копеек", node_text(following)):
                 body.remove(following)
             following = next_node
-    # Replace customer cells only. Contractor cells and their requisites stay intact.
+
+
+def _mark_customer_requisites(doc, body, entry):
+    """Replace customer cells only. Contractor cells and their requisites stay intact."""
     table = next(
         t
         for t in doc.tables
         if t.cell(0, 0).paragraphs[0].text.strip() == "Заказчик:"
         and "Паспорт:" in " ".join(c.text for row in t.rows for c in row.cells)
     )
-    if entry["customer_type"] == "company":
-        customer_lines = [
-            "Заказчик:",
-            "{{company_name}}",
-            "ОГРН: {{company_ogrn}}",
-            "ИНН: {{company_inn}}",
-            "КПП: {{company_kpp}}",
-            "Адрес: {{company_address}}",
-            "Генеральный директор: {{company_director}}",
-            "Банк: {{company_bank}}",
-            "Р/с: {{company_account}}",
-            "БИК: {{company_bik}}",
-            "К/с: {{company_corr_account}}",
-            "Телефон: {{phone}}",
-            "Эл. почта: {{email}}",
-        ]
-    else:
-        customer_lines = [
-            "Заказчик:",
-            "ФИО: {{customer}}",
-            "Паспорт: {{passport}}",
-            "Дата выдачи: {{issued_date_display}}",
-            "Выдан органом: {{issued_by}}",
-            "Адрес регистрации: {{registration}}",
-            "Эл. почта: {{email}}",
-            "Конт. телефон: {{phone}}",
-            "Доп. конт. телефон: {{extra_phone}}",
-        ]
+    lines = COMPANY_CUSTOMER_LINES if entry["customer_type"] == "company" else PERSON_CUSTOMER_LINES
     if len(table.rows) == 1:
         # Quartz pickup keeps all customer details in one multiline cell.
         # Replace every old value, including filled client data and extra phone lines.
         cell = table.cell(0, 0)
-        if len(cell.paragraphs) < len(customer_lines):
+        if len(cell.paragraphs) < len(lines):
             raise ValueError("Недостаточно строк для реквизитов заказчика")
         for i, paragraph in enumerate(cell.paragraphs):
-            replace_paragraph(paragraph, customer_lines[i] if i < len(customer_lines) else "")
-    elif len(table.rows) < len(customer_lines) + 1:
-        raise ValueError("Недостаточно строк для реквизитов заказчика")
-    for i, row in enumerate(table.rows if len(table.rows) > 1 else []):
-        cell = row.cells[0]
-        value = (
-            customer_lines[i]
-            if i < len(customer_lines)
-            else "Подпись Заказчика: ________________________"
-            if i == len(table.rows) - 1 and entry["kind"] != "pickup"
-            else ""
-        )
-        replace_paragraph(cell.paragraphs[0], value)
-        for paragraph in cell.paragraphs[1:]:
-            paragraph._p.getparent().remove(paragraph._p)
+            replace_paragraph(paragraph, lines[i] if i < len(lines) else "")
+    else:
+        if len(table.rows) < len(lines) + 1:
+            raise ValueError("Недостаточно строк для реквизитов заказчика")
+        for i, row in enumerate(table.rows):
+            cell = row.cells[0]
+            if i < len(lines):
+                value = lines[i]
+            elif i == len(table.rows) - 1 and entry["kind"] != "pickup":
+                value = "Подпись Заказчика: ________________________"
+            else:
+                value = ""
+            replace_paragraph(cell.paragraphs[0], value)
+            for paragraph in cell.paragraphs[1:]:
+                paragraph._p.getparent().remove(paragraph._p)
     if entry["kind"] == "pickup":
         # Source spacing can push the signature alone onto a page after filled requisites.
         following = table._tbl.getnext()
-        while (
-            following is not None
-            and following.tag == qn("w:p")
-            and not node_text(following)
-            and not list(following.iter(qn("w:drawing")))
-        ):
+        while following is not None and is_blank_paragraph(following):
             previous = following
             following = following.getnext()
             body.remove(previous)
-    requisites_heading = one("13. РЕКВИЗИТЫ")
-    # Filled requisites and the source signature must fit together, without a split row.
-    requisites_heading.paragraph_format.page_break_before = True
+
+
+def _mark_repeated_slots(doc):
+    """The customer's statement, page headers with the contract number and signature dates."""
     for p in list(all_paragraphs(doc)):
         if re.match(r"Я,\s*_", p.text.strip()):
             for slot in ("customer", "registration", "passport"):
@@ -259,57 +286,58 @@ def prepare_document(source, target, template_id):
                 p,
                 "{{date_display}}                       __________________ /____________________________/",
             )
-    if entry.get("pickup_power_of_attorney"):
-        power = next(i for i, p in enumerate(doc.paragraphs) if p.text.strip() == "ДОВЕРЕННОСТЬ")
-        power_paragraphs = doc.paragraphs[power:]
-        for p in power_paragraphs:
-            t = p.text.strip()
-            if t.startswith("Приложение"):
-                break
-            if t == "Я, (ФИО полностью)":
-                replace_paragraph(p, "Я, {{customer}}")
-            elif t.startswith("ПОРУЧАЮ:"):
-                replace_paragraph(p, "ПОРУЧАЮ: {{pickup_delegate}}")
-            elif re.match(r"«_+».*20\d\d\s*г", t):
-                replace_paragraph(p, "«____» ________________ ______ г.")
-            elif "изготовленные по Договору №" in t:
-                replace_paragraph(
-                    p,
-                    re.sub(
-                        r"по Договору №.*?изделия",
-                        "по Договору № {{number}} от {{date_display}} изделия",
-                        p.text,
-                    ),
-                )
-    # Do not leave an appendix label at the foot of the preceding page.
-    from docx.text.paragraph import Paragraph
 
-    if template_id == "pickup-quartz":
-        # These sources use blank paragraphs for pagination. After removing the old
-        # specification, keep care and consent as complete, separately started sections.
-        for paragraph in doc.paragraphs:
-            title = paragraph.text.strip()
-            if title == "СОГЛАСИЕ" or title.startswith("Инструкция по эксплуатации и уходу"):
-                previous = paragraph._p.getprevious()
-                while previous is not None and previous.tag == qn("w:p") and not node_text(previous):
-                    if list(previous.iter(qn("w:drawing"))) or list(previous.iter(qn("w:pict"))):
-                        break
-                    sibling = previous.getprevious()
-                    body.remove(previous)
-                    previous = sibling
-                paragraph.paragraph_format.page_break_before = True
-                paragraph.paragraph_format.keep_with_next = True
-            elif re.match(r"^\d+\.\s*[А-ЯЁ][А-ЯЁ\s]+$", title) or re.match(r"^\d+\.\d+\..*:$", title):
-                paragraph.paragraph_format.keep_with_next = True
-        for retained_table in doc.tables:
-            for row in retained_table.rows:
-                for cell in row.cells:
-                    if not any(p.text.startswith("Подпись Заказчика, ознакомлен:") for p in cell.paragraphs):
-                        continue
-                    for paragraph in cell.paragraphs[:-1]:
-                        if not paragraph.text.strip() and not list(paragraph._p.iter(qn("w:drawing"))):
-                            cell._tc.remove(paragraph._p)
 
+def _mark_power_of_attorney(doc):
+    power = next(i for i, p in enumerate(doc.paragraphs) if p.text.strip() == "ДОВЕРЕННОСТЬ")
+    for p in doc.paragraphs[power:]:
+        t = p.text.strip()
+        if t.startswith("Приложение"):
+            break
+        if t == "Я, (ФИО полностью)":
+            replace_paragraph(p, "Я, {{customer}}")
+        elif t.startswith("ПОРУЧАЮ:"):
+            replace_paragraph(p, "ПОРУЧАЮ: {{pickup_delegate}}")
+        elif re.match(r"«_+».*20\d\d\s*г", t):
+            replace_paragraph(p, "«____» ________________ ______ г.")
+        elif "изготовленные по Договору №" in t:
+            replace_paragraph(
+                p,
+                re.sub(
+                    r"по Договору №.*?изделия",
+                    "по Договору № {{number}} от {{date_display}} изделия",
+                    p.text,
+                ),
+            )
+
+
+def _paginate_quartz_pickup(doc, body):
+    """These sources use blank paragraphs for pagination. After removing the old
+    specification, keep care and consent as complete, separately started sections."""
+    for paragraph in doc.paragraphs:
+        title = paragraph.text.strip()
+        if title == "СОГЛАСИЕ" or title.startswith("Инструкция по эксплуатации и уходу"):
+            previous = paragraph._p.getprevious()
+            while previous is not None and is_blank_paragraph(previous, pictures=True):
+                sibling = previous.getprevious()
+                body.remove(previous)
+                previous = sibling
+            paragraph.paragraph_format.page_break_before = True
+            paragraph.paragraph_format.keep_with_next = True
+        elif re.match(r"^\d+\.\s*[А-ЯЁ][А-ЯЁ\s]+$", title) or re.match(r"^\d+\.\d+\..*:$", title):
+            paragraph.paragraph_format.keep_with_next = True
+    for retained_table in doc.tables:
+        for row in retained_table.rows:
+            for cell in row.cells:
+                if not any(p.text.startswith("Подпись Заказчика, ознакомлен:") for p in cell.paragraphs):
+                    continue
+                for paragraph in cell.paragraphs[:-1]:
+                    if not paragraph.text.strip() and not list(paragraph._p.iter(qn("w:drawing"))):
+                        cell._tc.remove(paragraph._p)
+
+
+def _keep_appendix_titles_with_content(doc, body):
+    """Do not leave an appendix label at the foot of the preceding page."""
     for node in body:
         if node.tag != qn("w:p") or not node_text(node).casefold().startswith("приложение"):
             continue
@@ -320,6 +348,9 @@ def prepare_document(source, target, template_id):
             if node_text(following):
                 break
             following = following.getnext()
+
+
+def _add_trial_header(doc):
     for section in doc.sections:
         headers = [section.header]
         if section.different_first_page_header_footer:
@@ -330,10 +361,13 @@ def prepare_document(source, target, template_id):
             header = header_part.paragraphs[0]
             if header.text.strip():
                 header = header_part.add_paragraph()
-            header.text = "ПРОБНЫЙ ДОГОВОР — ДЛЯ ПРОВЕРКИ"
+            header.text = TRIAL_HEADER
             header.runs[0].font.size = Pt(9)
-    # Filled text must flow around the original floating signatures/stamps.
-    # Preserve their pixels and size; the source wrapNone lets text run underneath.
+
+
+def _wrap_text_around_floating_images(body, requisites_heading):
+    """Filled text must flow around the original floating signatures/stamps.
+    Preserve their pixels and size; the source wrapNone lets text run underneath."""
     for node in body:
         if node is requisites_heading._p:
             break
@@ -342,6 +376,9 @@ def prepare_document(source, target, template_id):
             if wrap is not None:
                 anchor.replace(wrap, OxmlElement("wp:wrapTopAndBottom"))
                 anchor.set("behindDoc", "0")
+
+
+def _drop_unused_images(doc):
     used = {
         value
         for node in doc.element.iter()
@@ -351,11 +388,6 @@ def prepare_document(source, target, template_id):
     for rid, relationship in list(doc.part.rels.items()):
         if relationship.reltype.endswith("/image") and rid not in used:
             doc.part.drop_rel(rid)
-    doc.core_properties.author = ""
-    doc.core_properties.last_modified_by = ""
-    doc.core_properties.comments = ""
-    doc.save(target)
-    preserve_package_parts(source, target)
 
 
 def prepare_available(source_dir, private_dir):

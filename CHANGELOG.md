@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+- refactor(contracts): подготовка шаблона, заполнение договора и правки оформления разбиты на именованные шаги; общие функции Word вынесены в `docx_tools.py`, выбор правки оформления по SHA-256 — в `source_layouts.py`. Готовые Word-файлы не изменились.
+
 - fix(contracts): по полю «Тип материала в договоре» форма отбирает договоры соответствующего материала для акрила и кварца. Выбор проверяется и при сборке.
 
 - feat(contracts): в списке сделок видна готовность реквизитов, в форме появились кнопки возврата. Адрес регистрации очищается от координат, строка адреса объекта убрана. Дата договора из карточки выровнена справа.
@@ -69,6 +71,7 @@
 - feat(reminders): a chat the messenger has never delivered into is passed over before sending; the tables show the outcome of a message in a few words («Доставлено», «Не доставлено: …»)
 - fix(frontend): ticks in the clients table survive paging; the header box ticks the open page only
 - feat(reminders): the client's plain refusal closes the deal as lost when the admin turns it on in the settings; a reply with a «later» in it still waits for the admin
+
 ### Security
 
 - `/api/getToken` (PHP, Node) больше не выдаёт JWT по одним лишь присланным `DOMAIN`/`member_id`: `AUTH_ID` проверяется OAuth-сервером Bitrix24 (`app.info` — должен вернуть `client_id` приложения и те же домен и `member_id`); сначала проверяется, что приложение установлено на портале (локальная БД). Та же проверка, что в Python (b24pysdk).

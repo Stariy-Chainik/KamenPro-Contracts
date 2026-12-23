@@ -21,9 +21,11 @@ from docx.shared import Inches, Pt
 from PIL import Image
 
 from .card_fields import postal_address
+from .docx_tools import all_paragraphs, node_text, replace_paragraph  # re-exported for the local contract worker
 from .definitions import COMPANY_FIELDS, definition
 from .payment_rules import payment_from_fields  # re-export for the local contract worker
 from .package_fidelity import preserve_package_parts
+from .preparation import ATTACHMENTS_SLOT, prepare_document
 from .signature_layout import repair_signature_layout
 from .text_slots import replace_matches
 
@@ -209,35 +211,7 @@ def validate(data, *, passport_pending=False):
     payments(data["amount"], data.get("scheme"))
 
 
-def replace_paragraph(paragraph, text):
-    """Preserve paragraph and first run formatting of the original slot."""
-    props = (
-        deepcopy(paragraph.runs[0]._r.rPr)
-        if paragraph.runs and paragraph.runs[0]._r.rPr is not None
-        else None
-    )
-    paragraph.clear()
-    run = paragraph.add_run(text)
-    if props is not None:
-        run._r.insert(0, props)
-
-
-def all_paragraphs(document):
-    # Includes table cells, nested cells and text boxes, unlike Document.paragraphs.
-    from docx.text.paragraph import Paragraph
-
-    for part in [document.part] + [
-        r.target_part
-        for r in document.part.rels.values()
-        if not r.is_external and r.reltype.endswith(("/header", "/footer"))
-    ]:
-        for node in part.element.iter(qn("w:p")):
-            yield Paragraph(node, document)
-
-
 def prepare_template(source, target, template_id="preliminary-acrylic"):
-    from .preparation import prepare_document
-
     return prepare_document(source, target, template_id)
 
 
@@ -271,6 +245,17 @@ def build_docx(template, data, assets, target, *, passport_pending=False):
     doc = Document(template)
     repair_signature_layout(doc, data["template"], data["variant"])
     format_contract_header(doc)
+    _drop_object_address(doc)
+    if entry.get("pickup_power_of_attorney") and data["pickup_recipient"] == "self":
+        _drop_power_of_attorney(doc)
+    anchor = _fill_slots(doc, slot_values(data, entry, passport_pending=passport_pending))
+    _insert_attachments(doc, anchor, assets)
+    doc.save(target)
+    preserve_package_parts(template, target)
+
+
+def _drop_object_address(doc):
+    """The object address is not printed; its page break moves to the next paragraph."""
     for paragraph in doc.paragraphs:
         if paragraph.text.strip().casefold() == "адрес объекта: {{address}}":
             following = paragraph._p.getnext()
@@ -278,20 +263,37 @@ def build_docx(template, data, assets, target, *, passport_pending=False):
                 Paragraph(following, doc).paragraph_format.page_break_before = True
             paragraph._p.getparent().remove(paragraph._p)
             break
-    if entry.get("pickup_power_of_attorney") and data["pickup_recipient"] == "self":
-        removing = False
-        for node in list(doc.element.body):
-            text = "".join(n.text or "" for n in node.iter(qn("w:t"))).strip()
-            if text == "ДОВЕРЕННОСТЬ":
-                removing = True
-            elif removing and (
-                text.casefold().startswith("приложение")
-                or list(node.iter(qn("w:drawing")))
-                or list(node.iter(qn("w:pict")))
-            ):
-                removing = False
-            if removing:
-                doc.element.body.remove(node)
+
+
+def _drop_power_of_attorney(doc):
+    """The customer collects the order in person: no power of attorney up to the next appendix or image."""
+    removing = False
+    for node in list(doc.element.body):
+        text = node_text(node)
+        if text == "ДОВЕРЕННОСТЬ":
+            removing = True
+        elif removing and (
+            text.casefold().startswith("приложение")
+            or list(node.iter(qn("w:drawing")))
+            or list(node.iter(qn("w:pict")))
+        ):
+            removing = False
+        if removing:
+            doc.element.body.remove(node)
+
+
+def _balance_moment(entry, data):
+    if entry.get("balance_moments", {}).get(data["variant"]) == "before_shipment":
+        return "перед отгрузкой изделий со склада Поставщика"
+    if entry["kind"] == "pickup":
+        return "в момент приёмки Работ и подписания Акта выполненных работ"
+    if data["method"] == "cash":
+        return "в момент доставки"
+    return "перед доставкой"
+
+
+def slot_values(data, entry, *, passport_pending=False):
+    """Text for every {{slot}} of a prepared template."""
     # The CRM schedule selects the family. The reviewed preliminary sources
     # specify three contractual payments in clauses 3.3.1–3.3.3.
     document_scheme = entry.get("document_payment_schedule", data["scheme"])
@@ -320,26 +322,23 @@ def build_docx(template, data, assets, target, *, passport_pending=False):
         if second
         else "3.3.2. Дополнительная предоплата после контрольного замера не предусмотрена."
     )
-    moment = (
-        "перед отгрузкой изделий со склада Поставщика"
-        if entry.get("balance_moments", {}).get(data["variant"]) == "before_shipment"
-        else "в момент приёмки Работ и подписания Акта выполненных работ"
-        if entry["kind"] == "pickup"
-        else "в момент доставки"
-        if data["method"] == "cash"
-        else "перед доставкой"
-    )
     last_number = "3.3.3." if entry["kind"] == "preliminary" else "3.3.2."
     values["payment_last"] = (
-        f"{last_number} Оставшиеся {percents[-1]}% от стоимости Договора, {amount_text(last)}, Заказчик оплачивает {moment}."
+        f"{last_number} Оставшиеся {percents[-1]}% от стоимости Договора, {amount_text(last)}, Заказчик оплачивает {_balance_moment(entry, data)}."
         if last
         else f"{last_number} Доплата не предусмотрена: стоимость Договора оплачена полностью по п. 3.3.1."
     )
     values["payment_bank"] = (
         "3.4.1. При оплате по счёту применяется график и суммы, указанные в п. 3.3 настоящего Договора."
     )
+    return values
+
+
+def _fill_slots(doc, values):
+    """Replace every {{slot}}; return the paragraph that marks where attachments go."""
+    anchor = None
     for p in list(all_paragraphs(doc)):
-        if "{{ATTACHMENTS}}" in p.text:
+        if ATTACHMENTS_SLOT in p.text:
             anchor = p
             continue
         if "{{" in p.text:
@@ -347,7 +346,13 @@ def build_docx(template, data, assets, target, *, passport_pending=False):
             if "{{" in result:
                 raise ValueError("В шаблоне остались незаполненные поля")
             replace_matches(p, r"\{\{(\w+)\}\}", lambda m: values[m[1]])
-    # Image bytes are inserted directly. No OCR, cropping, rotation or text comparison.
+    if anchor is None:
+        raise ValueError("В шаблоне нет места для приложений")
+    return anchor
+
+
+def _insert_attachments(doc, anchor, assets):
+    """Image bytes are inserted directly. No OCR, cropping, rotation or text comparison."""
     section = doc.sections[0]
     width = section.page_width - section.left_margin - section.right_margin
     height = section.page_height - section.top_margin - section.bottom_margin - Inches(0.25)
@@ -371,8 +376,6 @@ def build_docx(template, data, assets, target, *, passport_pending=False):
     if sibling is not None and sibling.tag.endswith("}p"):
         Paragraph(sibling, doc).paragraph_format.page_break_before = True
     anchor._p.getparent().remove(anchor._p)
-    doc.save(target)
-    preserve_package_parts(template, target)
 
 
 def convert_pdf(docx, target):
